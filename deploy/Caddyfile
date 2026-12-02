@@ -1,5 +1,5 @@
-# Замените slovo.duckdns.org на ваш поддомен DuckDNS (или используйте vps-cf537829.vps.ovh.net)
-slovo.duckdns.org {
+# Замените slovo-dom.duckdns.org на ваш поддомен DuckDNS (или используйте vps-cf537829.vps.ovh.net)
+slovo-dom.duckdns.org {
 	encode zstd gzip
 
 	header {

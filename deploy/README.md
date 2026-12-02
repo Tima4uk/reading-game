@@ -29,6 +29,9 @@ sudo bash setup-ubuntu.sh slovo-dom.duckdns.org
 
 Скрипт сам установит Node.js 22+ (`node:sqlite`), Caddy (с автоматическим SSL-сертификатом Let's Encrypt), настроит UFW, создаст службу `slovo.service`, базу данных в `/var/lib/reading-game/slovo.db` и ежедневный бэкап в `/var/backups/reading-game`.
 
+> **Сосуществование с другими проектами на одном VPS:**
+> «Словознайка» слушает внутренний порт **`127.0.0.1:3000`** (`APP_PORT=3000`), поэтому не конфликтует, например, с `zacznijmy-mowic-po-polsku.duckdns.org` на порту `3010`. Скрипт не затирает существующий `/etc/caddy/Caddyfile` (аккуратно дописывает новый домен в конец), а если на VPS уже активен `nginx` или `apache2`, не ставит Caddy и печатает готовый конфиг для Nginx + `certbot`.
+
 ## Шаг 3. Синхронизация планшета и телефона
 
 1. Откройте `https://slovo-dom.duckdns.org` на основном устройстве.

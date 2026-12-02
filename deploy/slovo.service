@@ -11,6 +11,7 @@ ExecStart=/usr/bin/node --no-warnings /opt/reading-game/server.js
 Restart=always
 RestartSec=3
 Environment=NODE_ENV=production
+Environment=HOST=127.0.0.1
 Environment=PORT=3000
 Environment=DATA_DIR=/var/lib/reading-game
 
