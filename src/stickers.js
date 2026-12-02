@@ -1,5 +1,5 @@
 // Модуль «Альбом наклеек» (Stickers Collection)
-import { sound } from './audio.js?v=31';
+import { sound } from './audio.js?v=34';
 
 export const STICKERS_CATALOG = [
   // 🦖 Динозавры

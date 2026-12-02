@@ -1,0 +1,17 @@
+# Замените slovo.duckdns.org на ваш поддомен DuckDNS (или используйте vps-cf537829.vps.ovh.net)
+slovo.duckdns.org {
+	encode zstd gzip
+
+	header {
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+	}
+
+	reverse_proxy 127.0.0.1:3000
+}
+
+# Альтернатива без регистрации DuckDNS:
+# vps-cf537829.vps.ovh.net {
+# 	encode zstd gzip
+# 	reverse_proxy 127.0.0.1:3000
+# }

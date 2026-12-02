@@ -1,11 +1,12 @@
 // Главный модуль приложения: Управление режимами, языками, звездами и конфетти
-import { AlphabetGame } from './alphabet.js?v=31';
-import { ReadingHubGame } from './reading-hub.js?v=31';
-import { WordsHubGame } from './words-hub.js?v=31';
-import { WordTranslateGame } from './word-translate.js?v=31';
-import { sound } from './audio.js?v=31';
-import { PRAISE_PHRASES } from './data.js?v=31';
-import { StickersAlbum } from './stickers.js?v=31';
+import { AlphabetGame } from './alphabet.js?v=34';
+import { ReadingHubGame } from './reading-hub.js?v=34';
+import { WordsHubGame } from './words-hub.js?v=34';
+import { WordTranslateGame } from './word-translate.js?v=34';
+import { sound } from './audio.js?v=34';
+import { PRAISE_PHRASES } from './data.js?v=34';
+import { StickersAlbum } from './stickers.js?v=34';
+import { FamilySyncManager } from './sync.js?v=34';
 
 class App {
   constructor() {
@@ -19,6 +20,8 @@ class App {
 
     this.initDOM();
     this.applyTheme(activeProfile.theme);
+    this.syncManager = new FamilySyncManager(this);
+    this.syncManager.onStatusChange = () => this.updateSyncUI();
     this.initGames();
     this.wordTranslate.difficulty = activeProfile.difficulty;
     this.attachGlobalEvents();
@@ -32,7 +35,12 @@ class App {
     this.updateLanguageUI();
     this.updateProfilesUI();
     this.updateAlbumBadge();
+    this.updateSyncUI();
     this.switchMode(this.currentMode, { silent: true });
+    this.registerServiceWorker();
+    if (this.syncManager.getCode()) {
+      setTimeout(() => this.syncManager.syncNow(), 400);
+    }
   }
 
   syncDifficultyStorage(diff, { forceBuilder = false } = {}) {
@@ -51,14 +59,25 @@ class App {
     if (!['letters', 'reading', 'words', 'translate'].includes(base.lastMode)) base.lastMode = fallback.lastMode;
     if (!['day', 'forest', 'cozy', 'space'].includes(base.theme)) base.theme = fallback.theme || 'day';
     base.stars = Number.isFinite(Number(base.stars)) ? Number(base.stars) : 0;
+    const hasCustomProgress = base.stars > 0
+      || base.stickers.length > 0
+      || (base.name !== 'Игрок 1' && base.name !== 'Игрок 2');
+    const rawUpdated = Number(raw && raw.updatedAt);
+    if (Number.isFinite(rawUpdated) && rawUpdated > 0) {
+      base.updatedAt = Math.floor(rawUpdated);
+    } else if (hasCustomProgress) {
+      base.updatedAt = 1;
+    } else {
+      base.updatedAt = 0;
+    }
     return base;
   }
 
   initProfiles() {
     const legacyStars = parseInt(localStorage.getItem('reading_game_stars') || '0', 10) || 0;
     const defaultProfiles = {
-      player1: { id: 'player1', name: 'Игрок 1', avatar: '👦', stars: legacyStars, stickers: [], lang: 'ru', difficulty: 'easy', lastMode: 'words', theme: 'day' },
-      player2: { id: 'player2', name: 'Игрок 2', avatar: '👧', stars: 0, stickers: [], lang: 'ru', difficulty: 'easy', lastMode: 'words', theme: 'day' }
+      player1: { id: 'player1', name: 'Игрок 1', avatar: '👦', stars: legacyStars, stickers: [], lang: 'ru', difficulty: 'easy', lastMode: 'words', theme: 'day', updatedAt: 0 },
+      player2: { id: 'player2', name: 'Игрок 2', avatar: '👧', stars: 0, stickers: [], lang: 'ru', difficulty: 'easy', lastMode: 'words', theme: 'day', updatedAt: 0 }
     };
 
     let p1 = null;
@@ -81,15 +100,21 @@ class App {
     }
 
     this.stars = this.profiles[this.activePlayerId].stars || 0;
-    this.saveProfile(this.activePlayerId);
+    this.saveProfile(this.activePlayerId, { touchTimestamp: false });
   }
 
-  saveProfile(playerId) {
+  saveProfile(playerId, { touchTimestamp = true } = {}) {
     if (!this.profiles[playerId]) return;
+    if (touchTimestamp) {
+      this.profiles[playerId].updatedAt = Date.now();
+    }
     localStorage.setItem(`reading_game_profile_${playerId}`, JSON.stringify(this.profiles[playerId]));
     localStorage.setItem('reading_game_active_player', this.activePlayerId);
     if (this.activePlayerId === playerId) {
       localStorage.setItem('reading_game_stars', this.profiles[playerId].stars.toString());
+    }
+    if (touchTimestamp && this.syncManager) {
+      this.syncManager.scheduleSync();
     }
   }
 
@@ -294,6 +319,10 @@ class App {
   }
 
   initGames() {
+    const triggerSync = () => {
+      if (this.syncManager) this.syncManager.scheduleSync();
+    };
+
     // Режим «Буквы» (Букварь, Прописи, Собери букву, Где буква?, Шалунишки)
     this.alphabetGame = new AlphabetGame({
       container: this.gameContainer,
@@ -303,6 +332,7 @@ class App {
       },
       onWinEffect: () => {
         this.launchMiniConfetti();
+        triggerSync();
       }
     });
 
@@ -315,6 +345,7 @@ class App {
       },
       onWinEffect: () => {
         this.launchMiniConfetti();
+        triggerSync();
       }
     });
 
@@ -327,18 +358,22 @@ class App {
       },
       onWinEffect: () => {
         this.launchMiniConfetti();
+        triggerSync();
       },
       onWordFound: () => {
         this.addStars(1);
         this.launchMiniConfetti();
+        triggerSync();
       },
       onWordSearchComplete: () => {
         this.addStars(3);
         this.celebrateRoundWin();
+        triggerSync();
       },
       onWordBuilt: () => {
         this.addStars(2);
         this.launchMiniConfetti();
+        triggerSync();
       }
     });
 
@@ -351,8 +386,80 @@ class App {
       },
       onWinEffect: () => {
         this.launchMiniConfetti();
+        triggerSync();
       }
     });
+  }
+
+  registerServiceWorker() {
+    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
+    if (typeof location === 'undefined') return;
+    const isSecure = location.protocol === 'https:'
+      || location.hostname === 'localhost'
+      || location.hostname === '127.0.0.1';
+    if (!isSecure) return;
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('./sw.js?v=34').catch(() => {});
+    });
+  }
+
+  onRemoteStateApplied(remoteState) {
+    if (!remoteState || typeof remoteState !== 'object') return;
+    const prevLang = this.currentLang;
+    const prevDiff = this.profiles[this.activePlayerId] ? this.profiles[this.activePlayerId].difficulty : 'easy';
+
+    if (remoteState.profiles && typeof remoteState.profiles === 'object') {
+      const p1 = this.normalizeProfile(remoteState.profiles.player1, this.profiles.player1);
+      const p2 = this.normalizeProfile(remoteState.profiles.player2, this.profiles.player2);
+      this.profiles = { player1: p1, player2: p2 };
+    }
+    if (remoteState.activePlayerId && this.profiles[remoteState.activePlayerId]) {
+      this.activePlayerId = remoteState.activePlayerId;
+    }
+
+    const activeProfile = this.profiles[this.activePlayerId];
+    this.stars = activeProfile.stars || 0;
+    this.currentLang = activeProfile.lang || 'ru';
+    this.currentMode = activeProfile.lastMode || this.currentMode || 'words';
+
+    this.saveProfile('player1', { touchTimestamp: false });
+    this.saveProfile('player2', { touchTimestamp: false });
+    this.syncDifficultyStorage(activeProfile.difficulty, { forceBuilder: true });
+
+    if (this.btnLangRu) this.btnLangRu.classList.toggle('active', this.currentLang === 'ru');
+    if (this.btnLangPl) this.btnLangPl.classList.toggle('active', this.currentLang === 'pl');
+    if (this.btnLangEn) this.btnLangEn.classList.toggle('active', this.currentLang === 'en');
+
+    this.applyTheme(activeProfile.theme);
+    this.updateStarsDisplay();
+    this.updateLanguageUI();
+    this.updateProfilesUI();
+    this.updateAlbumBadge();
+
+    if (this.alphabetGame && typeof this.alphabetGame.loadMasteredLetters === 'function') {
+      this.alphabetGame.masteredLetters = this.alphabetGame.loadMasteredLetters(this.currentLang);
+    }
+    if (this.readingHub && this.readingHub.afterPrimerGame && typeof this.readingHub.afterPrimerGame.loadCompleted === 'function') {
+      this.readingHub.afterPrimerGame.completedStories = this.readingHub.afterPrimerGame.loadCompleted();
+    }
+    if (this.wordsHub) {
+      this.wordsHub.lang = this.currentLang;
+      this.wordsHub.setDifficulty(activeProfile.difficulty, { forceBuilder: true, rerender: false });
+    }
+    if (this.alphabetGame) this.alphabetGame.lang = this.currentLang;
+    if (this.readingHub) this.readingHub.lang = this.currentLang;
+    if (this.wordTranslate) {
+      this.wordTranslate.lang = this.currentLang;
+      this.wordTranslate.difficulty = activeProfile.difficulty;
+    }
+
+    if (prevLang !== this.currentLang || prevDiff !== activeProfile.difficulty) {
+      this.switchMode(this.currentMode, { silent: true });
+    } else if (this.currentMode === 'letters' && this.alphabetGame) {
+      this.alphabetGame.start();
+    } else if (this.currentMode === 'reading' && this.readingHub) {
+      this.readingHub.start();
+    }
   }
 
   attachGlobalEvents() {
@@ -419,6 +526,73 @@ class App {
         this.setProfileTheme(btn.dataset.themeId);
       });
     });
+
+    // Облачная синхронизация семьи
+    const btnSyncCreate = document.getElementById('btn-sync-create');
+    const btnSyncConnect = document.getElementById('btn-sync-connect');
+    const syncCodeInput = document.getElementById('sync-code-input');
+    const btnSyncNow = document.getElementById('btn-sync-now');
+    const btnSyncCopy = document.getElementById('btn-sync-copy');
+    const btnSyncDisconnect = document.getElementById('btn-sync-disconnect');
+
+    if (btnSyncCreate) {
+      btnSyncCreate.addEventListener('click', async () => {
+        sound.playLetterClick();
+        const res = await this.syncManager.createFamily();
+        if (res.ok) sound.playSuccess();
+      });
+    }
+
+    const doConnect = async () => {
+      if (!syncCodeInput) return;
+      sound.playLetterClick();
+      const res = await this.syncManager.connectFamily(syncCodeInput.value);
+      if (res.ok) {
+        syncCodeInput.value = '';
+        sound.playSuccess();
+      }
+    };
+
+    if (btnSyncConnect) {
+      btnSyncConnect.addEventListener('click', doConnect);
+    }
+    if (syncCodeInput) {
+      syncCodeInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') doConnect();
+      });
+    }
+
+    if (btnSyncNow) {
+      btnSyncNow.addEventListener('click', async () => {
+        sound.playLetterClick();
+        const res = await this.syncManager.syncNow();
+        if (res.ok) sound.playSuccess();
+      });
+    }
+
+    if (btnSyncCopy) {
+      btnSyncCopy.addEventListener('click', async () => {
+        const code = this.syncManager.getCode();
+        if (!code) return;
+        sound.playLetterClick();
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(code);
+          }
+          btnSyncCopy.textContent = '✓';
+          setTimeout(() => {
+            btnSyncCopy.textContent = '📋';
+          }, 1200);
+        } catch (_) {}
+      });
+    }
+
+    if (btnSyncDisconnect) {
+      btnSyncDisconnect.addEventListener('click', () => {
+        sound.playLetterClick();
+        this.syncManager.clearCode();
+      });
+    }
 
     // Модальное окно победы
     const nextRoundBtn = document.getElementById('btn-next-round');
@@ -653,6 +827,51 @@ class App {
     footerEl.textContent = modeHints[this.currentLang] || modeHints.ru;
   }
 
+  updateSyncUI() {
+    if (!this.syncManager) return;
+    const isRu = this.currentLang === 'ru';
+    const isPl = this.currentLang === 'pl';
+    const code = this.syncManager.getCode();
+
+    const disconnectedView = document.getElementById('sync-disconnected-view');
+    const connectedView = document.getElementById('sync-connected-view');
+    const activeCodeEl = document.getElementById('sync-active-code');
+    const statusEl = document.getElementById('sync-status-line');
+
+    if (disconnectedView) disconnectedView.classList.toggle('hidden', Boolean(code));
+    if (connectedView) connectedView.classList.toggle('hidden', !code);
+    if (activeCodeEl && code) activeCodeEl.textContent = `🔑 ${code}`;
+
+    if (statusEl) {
+      statusEl.className = 'sync-status-line';
+      const st = this.syncManager.status;
+      const err = this.syncManager.lastError;
+      if (st === 'syncing') {
+        statusEl.textContent = isRu ? '⏳ Синхронизация...' : (isPl ? '⏳ Synchronizacja...' : '⏳ Syncing...');
+        statusEl.classList.add('is-muted');
+      } else if (st === 'synced') {
+        statusEl.textContent = isRu ? '✅ Прогресс синхронизирован' : (isPl ? '✅ Postępy zsynchronizowane' : '✅ Progress synced');
+        statusEl.classList.add('is-ok');
+      } else if (st === 'offline') {
+        statusEl.textContent = isRu ? '📡 Нет связи с сервером (офлайн-режим)' : (isPl ? '📡 Tryb offline (brak sieci)' : '📡 Offline mode');
+        statusEl.classList.add('is-muted');
+      } else if (st === 'error') {
+        let msg;
+        if (err === 'NOT_FOUND') {
+          msg = isRu ? '⚠️ Код семьи не найден' : (isPl ? '⚠️ Nie znaleziono kodu' : '⚠️ Family code not found');
+        } else if (err === 'INVALID_CODE') {
+          msg = isRu ? '⚠️ Код: 4–16 букв/цифр и «-»' : (isPl ? '⚠️ Kod: 4–16 znaków (A–Z, 0–9, -)' : '⚠️ Code: 4–16 chars (A–Z, 0–9, -)');
+        } else {
+          msg = isRu ? '⚠️ Ошибка синхронизации' : (isPl ? '⚠️ Błąd synchronizacji' : '⚠️ Sync error');
+        }
+        statusEl.textContent = msg;
+        statusEl.classList.add('is-err');
+      } else {
+        statusEl.textContent = '';
+      }
+    }
+  }
+
   updateLanguageUI() {
     const lang = this.currentLang;
     const isRu = lang === 'ru';
@@ -741,6 +960,38 @@ class App {
     if (this.btnFullscreen) {
       this.btnFullscreen.textContent = isRu ? '⛶ Полный экран' : (isPl ? '⛶ Pełny ekran' : '⛶ Fullscreen');
     }
+
+    const syncLabel = document.getElementById('settings-sync-label');
+    if (syncLabel) {
+      syncLabel.textContent = isRu ? '☁️ Семейная синхронизация:' : (isPl ? '☁️ Synchronizacja rodziny:' : '☁️ Family sync:');
+    }
+    const syncHint = document.getElementById('sync-hint-text');
+    if (syncHint) {
+      syncHint.textContent = isRu
+        ? 'Сохраняй звёзды и наклейки между планшетом и телефоном по коду семьи.'
+        : (isPl ? 'Zapisuj gwiazdki i naklejki między tabletem a telefonem za pomocą kodu rodziny.' : 'Sync stars and stickers between tablet and phone using a family code.');
+    }
+    const syncInput = document.getElementById('sync-code-input');
+    if (syncInput) {
+      syncInput.placeholder = isRu ? 'КОД (напр. KOT-4821)' : (isPl ? 'KOD (np. KOT-4821)' : 'CODE (e.g. KOT-4821)');
+    }
+    const btnSyncConnect = document.getElementById('btn-sync-connect');
+    if (btnSyncConnect) {
+      btnSyncConnect.textContent = isRu ? 'Войти' : (isPl ? 'Połącz' : 'Join');
+    }
+    const btnSyncCreate = document.getElementById('btn-sync-create');
+    if (btnSyncCreate) {
+      btnSyncCreate.textContent = isRu ? '✨ Создать код семьи' : (isPl ? '✨ Utwórz kod rodziny' : '✨ Create family code');
+    }
+    const btnSyncNow = document.getElementById('btn-sync-now');
+    if (btnSyncNow) {
+      btnSyncNow.textContent = isRu ? '🔄 Синхронизировать' : (isPl ? '🔄 Synchronizuj' : '🔄 Sync now');
+    }
+    const btnSyncDisconnect = document.getElementById('btn-sync-disconnect');
+    if (btnSyncDisconnect) {
+      btnSyncDisconnect.textContent = isRu ? 'Отключить' : (isPl ? 'Odłącz' : 'Disconnect');
+    }
+    this.updateSyncUI();
 
     const modalProfileTitle = document.getElementById('profile-modal-title');
     if (modalProfileTitle) {

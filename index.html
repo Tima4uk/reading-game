@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Comfortaa:wght@700&family=Marck+Script&family=Nunito:wght@600;700;800;900&family=Playwrite+PL:wght@400&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=33">
+  <link rel="stylesheet" href="style.css?v=34">
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>✨</text></svg>">
 </head>
@@ -194,6 +194,33 @@
       </div>
 
       <div class="settings-section">
+        <div class="settings-label" id="settings-sync-label">☁️ Семейная синхронизация:</div>
+        <div class="sync-panel" id="sync-panel">
+          <!-- Состояние: не подключено -->
+          <div class="sync-disconnected" id="sync-disconnected-view">
+            <p class="sync-hint" id="sync-hint-text">Сохраняй звёзды и наклейки между планшетом и телефоном по коду семьи.</p>
+            <div class="sync-input-row">
+              <input type="text" id="sync-code-input" class="sync-code-input" maxlength="16" placeholder="КОД (напр. KOT-4821)" autocomplete="off" autocapitalize="characters" spellcheck="false" />
+              <button type="button" class="sync-btn primary" id="btn-sync-connect">Войти</button>
+            </div>
+            <button type="button" class="sync-btn create" id="btn-sync-create">✨ Создать код семьи</button>
+          </div>
+          <!-- Состояние: подключено -->
+          <div class="sync-connected hidden" id="sync-connected-view">
+            <div class="sync-code-row">
+              <span class="sync-code-pill" id="sync-active-code">🔑 KOT-4821</span>
+              <button type="button" class="sync-copy-btn" id="btn-sync-copy" title="Скопировать код">📋</button>
+            </div>
+            <div class="sync-actions-row">
+              <button type="button" class="sync-btn primary" id="btn-sync-now">🔄 Синхронизировать</button>
+              <button type="button" class="sync-btn subtle" id="btn-sync-disconnect">Отключить</button>
+            </div>
+          </div>
+          <div class="sync-status-line" id="sync-status-line"></div>
+        </div>
+      </div>
+
+      <div class="settings-section">
         <div class="settings-label" id="settings-controls-label">Звук и экран:</div>
         <div class="settings-actions-row">
           <button class="settings-action-btn" id="btn-sound" title="Вкл / Выкл звук">🔊 Звук вкл.</button>
@@ -210,6 +237,6 @@
   <!-- Модальное окно альбома наклеек -->
   <div class="modal-overlay hidden" id="album-modal"></div>
 
-  <script type="module" src="src/app.js?v=33"></script>
+  <script type="module" src="src/app.js?v=34"></script>
 </body>
 </html>

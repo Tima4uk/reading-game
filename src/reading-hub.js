@@ -1,8 +1,8 @@
 // Раздел «Чтение»: Паровозик (слияние слогов), Ниточки, Ритм слогов, Тетради и Сказки
-import { sound } from './audio.js?v=31';
-import { PracticeLabGame } from './practice-lab.js?v=31';
-import { KochamCzytacGame } from './kocham-czytac.js?v=31';
-import { AfterPrimerGame } from './after-primer.js?v=31';
+import { sound } from './audio.js?v=34';
+import { PracticeLabGame } from './practice-lab.js?v=34';
+import { KochamCzytacGame } from './kocham-czytac.js?v=34';
+import { AfterPrimerGame } from './after-primer.js?v=34';
 
 export class ReadingHubGame {
   constructor(options = {}) {
