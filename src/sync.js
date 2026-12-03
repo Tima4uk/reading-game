@@ -3,6 +3,7 @@
 const FAMILY_CODE_KEY = 'reading_game_family_code';
 const LAST_SYNC_KEY = 'reading_game_last_sync_at';
 const LANGS = ['ru', 'pl', 'en'];
+const PLAYERS = ['player1', 'player2'];
 
 function safeParseJSON(raw, fallback) {
   try {
@@ -99,32 +100,31 @@ export class FamilySyncManager {
     } catch (_) {}
   }
 
-  collectLocalState() {
+  readPlayerProgress(playerId) {
+    const pid = playerId === 'player2' ? 'player2' : 'player1';
     const bukvarMastered = {};
     const tracedLetters = {};
     const tracedVariants = {};
 
     for (const lang of LANGS) {
-      const bm = safeParseJSON(localStorage.getItem(`reading_game_bukvar_mastered_${lang}`), []);
+      const bm = safeParseJSON(localStorage.getItem(`reading_game_${pid}_bukvar_mastered_${lang}`), []);
       bukvarMastered[lang] = Array.isArray(bm) ? bm : [];
 
-      const tl = safeParseJSON(localStorage.getItem(`reading_game_traced_${lang}`), []);
+      const tl = safeParseJSON(localStorage.getItem(`reading_game_${pid}_traced_${lang}`), []);
       tracedLetters[lang] = Array.isArray(tl) ? tl : [];
 
-      const tv = safeParseJSON(localStorage.getItem(`reading_game_traced_variants_${lang}`), []);
+      const tv = safeParseJSON(localStorage.getItem(`reading_game_${pid}_traced_variants_${lang}`), []);
       tracedVariants[lang] = Array.isArray(tv) ? tv : [];
     }
 
-    const completedStories = safeParseJSON(localStorage.getItem('ap_completed_stories_v1'), []);
-    const blitzBest = parseInt(localStorage.getItem('wt_blitz_best') || '0', 10) || 0;
-    const tracerPrefs = safeParseJSON(localStorage.getItem('reading_game_tracer_prefs'), {
+    const completedStories = safeParseJSON(localStorage.getItem(`ap_completed_stories_v1_${pid}`), []);
+    const blitzBest = parseInt(localStorage.getItem(`wt_blitz_best_${pid}`) || '0', 10) || 0;
+    const tracerPrefs = safeParseJSON(localStorage.getItem(`reading_game_${pid}_tracer_prefs`), {
       letterCase: 'upper',
       letterStyle: 'print'
     });
 
     return {
-      profiles: this.app.profiles,
-      activePlayerId: this.app.activePlayerId,
       bukvarMastered,
       tracedLetters,
       tracedVariants,
@@ -134,38 +134,64 @@ export class FamilySyncManager {
     };
   }
 
+  writePlayerProgress(playerId, prog) {
+    if (!prog || typeof prog !== 'object') return;
+    const pid = playerId === 'player2' ? 'player2' : 'player1';
+
+    for (const lang of LANGS) {
+      if (prog.bukvarMastered && Array.isArray(prog.bukvarMastered[lang])) {
+        localStorage.setItem(
+          `reading_game_${pid}_bukvar_mastered_${lang}`,
+          JSON.stringify(prog.bukvarMastered[lang])
+        );
+      }
+      if (prog.tracedLetters && Array.isArray(prog.tracedLetters[lang])) {
+        localStorage.setItem(
+          `reading_game_${pid}_traced_${lang}`,
+          JSON.stringify(prog.tracedLetters[lang])
+        );
+      }
+      if (prog.tracedVariants && Array.isArray(prog.tracedVariants[lang])) {
+        localStorage.setItem(
+          `reading_game_${pid}_traced_variants_${lang}`,
+          JSON.stringify(prog.tracedVariants[lang])
+        );
+      }
+    }
+
+    if (Array.isArray(prog.completedStories)) {
+      localStorage.setItem(`ap_completed_stories_v1_${pid}`, JSON.stringify(prog.completedStories));
+    }
+    if (Number.isFinite(Number(prog.blitzBest))) {
+      localStorage.setItem(`wt_blitz_best_${pid}`, String(Number(prog.blitzBest)));
+    }
+    if (prog.tracerPrefs && typeof prog.tracerPrefs === 'object') {
+      localStorage.setItem(`reading_game_${pid}_tracer_prefs`, JSON.stringify(prog.tracerPrefs));
+    }
+  }
+
+  collectLocalState() {
+    return {
+      profiles: this.app.profiles,
+      playerProgress: {
+        player1: this.readPlayerProgress('player1'),
+        player2: this.readPlayerProgress('player2')
+      }
+    };
+  }
+
   applyRemoteState(state) {
     if (!state || typeof state !== 'object') return;
 
-    for (const lang of LANGS) {
-      if (state.bukvarMastered && Array.isArray(state.bukvarMastered[lang])) {
-        localStorage.setItem(
-          `reading_game_bukvar_mastered_${lang}`,
-          JSON.stringify(state.bukvarMastered[lang])
-        );
+    if (state.playerProgress && typeof state.playerProgress === 'object') {
+      for (const pid of PLAYERS) {
+        if (state.playerProgress[pid]) {
+          this.writePlayerProgress(pid, state.playerProgress[pid]);
+        }
       }
-      if (state.tracedLetters && Array.isArray(state.tracedLetters[lang])) {
-        localStorage.setItem(
-          `reading_game_traced_${lang}`,
-          JSON.stringify(state.tracedLetters[lang])
-        );
-      }
-      if (state.tracedVariants && Array.isArray(state.tracedVariants[lang])) {
-        localStorage.setItem(
-          `reading_game_traced_variants_${lang}`,
-          JSON.stringify(state.tracedVariants[lang])
-        );
-      }
-    }
-
-    if (Array.isArray(state.completedStories)) {
-      localStorage.setItem('ap_completed_stories_v1', JSON.stringify(state.completedStories));
-    }
-    if (Number.isFinite(Number(state.blitzBest))) {
-      localStorage.setItem('wt_blitz_best', String(Number(state.blitzBest)));
-    }
-    if (state.tracerPrefs && typeof state.tracerPrefs === 'object') {
-      localStorage.setItem('reading_game_tracer_prefs', JSON.stringify(state.tracerPrefs));
+    } else {
+      // Совместимость со старым форматом без разделения прогресса по игрокам
+      this.writePlayerProgress('player1', state);
     }
 
     if (this.app && typeof this.app.onRemoteStateApplied === 'function') {

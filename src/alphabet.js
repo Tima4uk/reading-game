@@ -1,11 +1,11 @@
 // Модуль «Буквы» (для 4–6 лет): Букварь, Прописи, Собери букву, Где буква?, Буквы-шалунишки
-import { shuffleArray } from './data.js?v=34';
-import { sound } from './audio.js?v=34';
-import { LetterPuzzleGame } from './letter-puzzle.js?v=34';
-import { getLetterLesson, BUKVAR_STAGES, getOrderedAlphabetData } from './letter-lessons.js?v=34';
-import { PHONICS_DIGRAPHS, getLetterPhonics, getDigraphPhonics } from './phonics.js?v=34';
-import { PracticeLabGame } from './practice-lab.js?v=34';
-import { LetterTracer } from './letter-tracer.js?v=34';
+import { shuffleArray } from './data.js?v=35';
+import { sound } from './audio.js?v=35';
+import { LetterPuzzleGame } from './letter-puzzle.js?v=35';
+import { getLetterLesson, BUKVAR_STAGES, getOrderedAlphabetData } from './letter-lessons.js?v=35';
+import { PHONICS_DIGRAPHS, getLetterPhonics, getDigraphPhonics } from './phonics.js?v=35';
+import { PracticeLabGame } from './practice-lab.js?v=35';
+import { LetterTracer } from './letter-tracer.js?v=35';
 
 export class AlphabetGame {
   constructor(options = {}) {
@@ -38,8 +38,17 @@ export class AlphabetGame {
     this.speakTimer = null;
   }
 
-  getMasteredStorageKey(lang = this.lang) {
-    return `reading_game_bukvar_mastered_${lang}`;
+  getActivePlayerId() {
+    try {
+      const id = typeof localStorage !== 'undefined' ? localStorage.getItem('reading_game_active_player') : null;
+      return id === 'player2' ? 'player2' : 'player1';
+    } catch (_) {
+      return 'player1';
+    }
+  }
+
+  getMasteredStorageKey(lang = this.lang, playerId = this.getActivePlayerId()) {
+    return `reading_game_${playerId}_bukvar_mastered_${lang}`;
   }
 
   loadMasteredLetters(lang = this.lang) {
@@ -156,6 +165,7 @@ export class AlphabetGame {
 
   start() {
     this.stop();
+    this.masteredLetters = this.loadMasteredLetters(this.lang);
     this.selectedLetterItem = null;
     this.selectedDigraph = null;
     if (this.subMode === 'trace' || this.subMode === 'mirror') {

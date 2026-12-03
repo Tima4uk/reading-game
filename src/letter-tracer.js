@@ -1,7 +1,7 @@
 // Переиспользуемый модуль «Прописи» (Canvas Letter Tracer)
 // Позволяет обводить букву пальцем или мышкой по пунктирному контуру с проверкой заполнения
 
-import { sound } from './audio.js?v=34';
+import { sound } from './audio.js?v=35';
 
 export const TRACER_COLORS = [
   { hex: '#f43f5e', names: { ru: 'Розовый мелок', pl: 'Różowa kredka', en: 'Pink crayon' } },
@@ -14,13 +14,25 @@ export const TRACER_COLORS = [
 const MASK_SIZE = 120;
 const CHECKPOINT_SPACING = 9;
 const SETTLE_COMPLETE_MS = 450;
-const TRACER_PREFS_KEY = 'reading_game_tracer_prefs';
+function getActivePlayerId() {
+  try {
+    const id = typeof localStorage !== 'undefined' ? localStorage.getItem('reading_game_active_player') : null;
+    return id === 'player2' ? 'player2' : 'player1';
+  } catch (_) {
+    return 'player1';
+  }
+}
 
-export function loadTracerPrefs() {
+function getTracerPrefsKey(playerId = getActivePlayerId()) {
+  const pid = playerId === 'player2' ? 'player2' : 'player1';
+  return `reading_game_${pid}_tracer_prefs`;
+}
+
+export function loadTracerPrefs(playerId = getActivePlayerId()) {
   const fallback = { letterCase: 'upper', letterStyle: 'print' };
   try {
     if (typeof localStorage === 'undefined') return fallback;
-    const raw = localStorage.getItem(TRACER_PREFS_KEY);
+    const raw = localStorage.getItem(getTracerPrefsKey(playerId));
     if (!raw) return fallback;
     const parsed = JSON.parse(raw);
     return {
@@ -32,14 +44,14 @@ export function loadTracerPrefs() {
   }
 }
 
-export function saveTracerPrefs({ letterCase, letterStyle } = {}) {
+export function saveTracerPrefs({ letterCase, letterStyle } = {}, playerId = getActivePlayerId()) {
   const safe = {
     letterCase: letterCase === 'lower' ? 'lower' : 'upper',
     letterStyle: letterStyle === 'cursive' ? 'cursive' : 'print'
   };
   try {
     if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(TRACER_PREFS_KEY, JSON.stringify(safe));
+      localStorage.setItem(getTracerPrefsKey(playerId), JSON.stringify(safe));
     }
   } catch (_) {}
   return safe;
@@ -204,10 +216,11 @@ export function computeOffTrackLimits(targetCount) {
   };
 }
 
-export function loadTracedLetters(lang = 'ru') {
+export function loadTracedLetters(lang = 'ru', playerId = getActivePlayerId()) {
   try {
     if (typeof localStorage === 'undefined') return new Set();
-    const raw = localStorage.getItem(`reading_game_traced_${lang}`);
+    const pid = playerId === 'player2' ? 'player2' : 'player1';
+    const raw = localStorage.getItem(`reading_game_${pid}_traced_${lang}`);
     const parsed = raw ? JSON.parse(raw) : [];
     return new Set(Array.isArray(parsed) ? parsed.map(ch => String(ch).toUpperCase()) : []);
   } catch (_) {
@@ -215,23 +228,25 @@ export function loadTracedLetters(lang = 'ru') {
   }
 }
 
-export function markLetterTraced(letter, lang = 'ru') {
-  const set = loadTracedLetters(lang);
+export function markLetterTraced(letter, lang = 'ru', playerId = getActivePlayerId()) {
+  const set = loadTracedLetters(lang, playerId);
   if (!letter) return set;
   const upper = String(letter).toUpperCase();
   set.add(upper);
   try {
     if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(`reading_game_traced_${lang}`, JSON.stringify([...set]));
+      const pid = playerId === 'player2' ? 'player2' : 'player1';
+      localStorage.setItem(`reading_game_${pid}_traced_${lang}`, JSON.stringify([...set]));
     }
   } catch (_) {}
   return set;
 }
 
-export function loadTracedVariants(lang = 'ru') {
+export function loadTracedVariants(lang = 'ru', playerId = getActivePlayerId()) {
   try {
     if (typeof localStorage === 'undefined') return new Set();
-    const raw = localStorage.getItem(`reading_game_traced_variants_${lang}`);
+    const pid = playerId === 'player2' ? 'player2' : 'player1';
+    const raw = localStorage.getItem(`reading_game_${pid}_traced_variants_${lang}`);
     const parsed = raw ? JSON.parse(raw) : [];
     return new Set(Array.isArray(parsed) ? parsed.map(v => String(v)) : []);
   } catch (_) {
@@ -239,8 +254,8 @@ export function loadTracedVariants(lang = 'ru') {
   }
 }
 
-export function markVariantTraced(letter, letterCase = 'upper', letterStyle = 'print', lang = 'ru') {
-  const set = loadTracedVariants(lang);
+export function markVariantTraced(letter, letterCase = 'upper', letterStyle = 'print', lang = 'ru', playerId = getActivePlayerId()) {
+  const set = loadTracedVariants(lang, playerId);
   if (!letter) return set;
   const upper = String(letter).toUpperCase();
   const safeCase = letterCase === 'lower' ? 'lower' : 'upper';
@@ -248,7 +263,8 @@ export function markVariantTraced(letter, letterCase = 'upper', letterStyle = 'p
   set.add(`${upper}_${safeCase}_${safeStyle}`);
   try {
     if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(`reading_game_traced_variants_${lang}`, JSON.stringify([...set]));
+      const pid = playerId === 'player2' ? 'player2' : 'player1';
+      localStorage.setItem(`reading_game_${pid}_traced_variants_${lang}`, JSON.stringify([...set]));
     }
   } catch (_) {}
   return set;

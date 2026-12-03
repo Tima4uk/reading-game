@@ -131,7 +131,7 @@ function isUntouchedDefault(p) {
     && (!p.stickers || p.stickers.length === 0);
 }
 
-function mergeProfile(existingRaw, incomingRaw, id) {
+function mergeProfileWithWinner(existingRaw, incomingRaw, id) {
   const a = sanitizeProfile(existingRaw, id);
   const b = sanitizeProfile(incomingRaw, id);
   const mergedStickers = sanitizeStringArray([...a.stickers, ...b.stickers], 64);
@@ -140,20 +140,28 @@ function mergeProfile(existingRaw, incomingRaw, id) {
   const bUntouched = isUntouchedDefault(b);
 
   let winner;
+  let incomingWon;
   if (aUntouched && !bUntouched) {
     winner = b;
+    incomingWon = true;
   } else if (bUntouched && !aUntouched) {
     winner = a;
+    incomingWon = false;
   } else if ((b.updatedAt || 0) >= (a.updatedAt || 0)) {
     winner = b;
+    incomingWon = true;
   } else {
     winner = a;
+    incomingWon = false;
   }
 
   return {
-    ...winner,
-    id,
-    stickers: mergedStickers
+    profile: {
+      ...winner,
+      id,
+      stickers: mergedStickers
+    },
+    incomingWon
   };
 }
 
@@ -167,47 +175,28 @@ function unionLangMap(aMap, bMap, upperCase = false) {
   return result;
 }
 
-function mergeFamilyState(existingRaw, incomingRaw) {
-  const a = existingRaw && typeof existingRaw === 'object' ? existingRaw : {};
-  const b = incomingRaw && typeof incomingRaw === 'object' ? incomingRaw : {};
-
-  const hasExisting = Boolean(existingRaw && typeof existingRaw === 'object');
-  const p1 = hasExisting
-    ? mergeProfile(a.profiles && a.profiles.player1, b.profiles && b.profiles.player1, 'player1')
-    : sanitizeProfile(b.profiles && b.profiles.player1, 'player1');
-  const p2 = hasExisting
-    ? mergeProfile(a.profiles && a.profiles.player2, b.profiles && b.profiles.player2, 'player2')
-    : sanitizeProfile(b.profiles && b.profiles.player2, 'player2');
-
-  const aActiveValid = a.activePlayerId === 'player1' || a.activePlayerId === 'player2';
-  const bActiveValid = b.activePlayerId === 'player1' || b.activePlayerId === 'player2';
-
-  const aMaxTs = Math.max(
-    Number(a.profiles && a.profiles.player1 && a.profiles.player1.updatedAt) || 0,
-    Number(a.profiles && a.profiles.player2 && a.profiles.player2.updatedAt) || 0
-  );
-  const bMaxTs = Math.max(
-    Number(b.profiles && b.profiles.player1 && b.profiles.player1.updatedAt) || 0,
-    Number(b.profiles && b.profiles.player2 && b.profiles.player2.updatedAt) || 0
-  );
-
-  const aUntouchedAll = isUntouchedDefault(sanitizeProfile(a.profiles && a.profiles.player1, 'player1'))
-    && isUntouchedDefault(sanitizeProfile(a.profiles && a.profiles.player2, 'player2'));
-  const bUntouchedAll = isUntouchedDefault(sanitizeProfile(b.profiles && b.profiles.player1, 'player1'))
-    && isUntouchedDefault(sanitizeProfile(b.profiles && b.profiles.player2, 'player2'));
-
-  let activePlayerId = 'player1';
-  if (!hasExisting) {
-    activePlayerId = bActiveValid ? b.activePlayerId : 'player1';
-  } else if (aUntouchedAll && !bUntouchedAll && bActiveValid) {
-    activePlayerId = b.activePlayerId;
-  } else if (bUntouchedAll && !aUntouchedAll && aActiveValid) {
-    activePlayerId = a.activePlayerId;
-  } else if (bMaxTs >= aMaxTs && bActiveValid) {
-    activePlayerId = b.activePlayerId;
-  } else if (aActiveValid) {
-    activePlayerId = a.activePlayerId;
+function extractPlayerProgress(rawState, playerId) {
+  const src = rawState && typeof rawState === 'object' ? rawState : {};
+  const pp = src.playerProgress && typeof src.playerProgress === 'object' ? src.playerProgress : null;
+  if (pp && pp[playerId] && typeof pp[playerId] === 'object') {
+    return pp[playerId];
   }
+  if (playerId === 'player1' && !pp) {
+    return {
+      bukvarMastered: src.bukvarMastered,
+      tracedLetters: src.tracedLetters,
+      tracedVariants: src.tracedVariants,
+      completedStories: src.completedStories,
+      blitzBest: src.blitzBest,
+      tracerPrefs: src.tracerPrefs
+    };
+  }
+  return {};
+}
+
+function mergePlayerProgress(existingProg, incomingProg, incomingWinsPrefs = true) {
+  const a = existingProg && typeof existingProg === 'object' ? existingProg : {};
+  const b = incomingProg && typeof incomingProg === 'object' ? incomingProg : {};
 
   const bukvarMastered = unionLangMap(a.bukvarMastered, b.bukvarMastered, true);
   const tracedLetters = unionLangMap(a.tracedLetters, b.tracedLetters, true);
@@ -225,23 +214,50 @@ function mergeFamilyState(existingRaw, incomingRaw) {
     Math.max(0, Math.floor(Math.max(Number(a.blitzBest) || 0, Number(b.blitzBest) || 0)))
   );
 
-  const rawPrefs = (b.tracerPrefs && typeof b.tracerPrefs === 'object')
-    ? b.tracerPrefs
-    : (a.tracerPrefs && typeof a.tracerPrefs === 'object' ? a.tracerPrefs : {});
+  const aPrefs = a.tracerPrefs && typeof a.tracerPrefs === 'object' ? a.tracerPrefs : null;
+  const bPrefs = b.tracerPrefs && typeof b.tracerPrefs === 'object' ? b.tracerPrefs : null;
+  const rawPrefs = (incomingWinsPrefs ? (bPrefs || aPrefs) : (aPrefs || bPrefs)) || {};
   const tracerPrefs = {
     letterCase: rawPrefs.letterCase === 'lower' ? 'lower' : 'upper',
     letterStyle: rawPrefs.letterStyle === 'cursive' ? 'cursive' : 'print'
   };
 
   return {
-    profiles: { player1: p1, player2: p2 },
-    activePlayerId,
     bukvarMastered,
     tracedLetters,
     tracedVariants,
     completedStories,
     blitzBest,
     tracerPrefs
+  };
+}
+
+function mergeFamilyState(existingRaw, incomingRaw) {
+  const a = existingRaw && typeof existingRaw === 'object' ? existingRaw : {};
+  const b = incomingRaw && typeof incomingRaw === 'object' ? incomingRaw : {};
+
+  const hasExisting = Boolean(existingRaw && typeof existingRaw === 'object');
+  const m1 = hasExisting
+    ? mergeProfileWithWinner(a.profiles && a.profiles.player1, b.profiles && b.profiles.player1, 'player1')
+    : { profile: sanitizeProfile(b.profiles && b.profiles.player1, 'player1'), incomingWon: true };
+  const m2 = hasExisting
+    ? mergeProfileWithWinner(a.profiles && a.profiles.player2, b.profiles && b.profiles.player2, 'player2')
+    : { profile: sanitizeProfile(b.profiles && b.profiles.player2, 'player2'), incomingWon: true };
+
+  const prog1 = mergePlayerProgress(
+    hasExisting ? extractPlayerProgress(a, 'player1') : {},
+    extractPlayerProgress(b, 'player1'),
+    m1.incomingWon
+  );
+  const prog2 = mergePlayerProgress(
+    hasExisting ? extractPlayerProgress(a, 'player2') : {},
+    extractPlayerProgress(b, 'player2'),
+    m2.incomingWon
+  );
+
+  return {
+    profiles: { player1: m1.profile, player2: m2.profile },
+    playerProgress: { player1: prog1, player2: prog2 }
   };
 }
 

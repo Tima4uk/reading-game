@@ -1,12 +1,12 @@
 // Главный модуль приложения: Управление режимами, языками, звездами и конфетти
-import { AlphabetGame } from './alphabet.js?v=34';
-import { ReadingHubGame } from './reading-hub.js?v=34';
-import { WordsHubGame } from './words-hub.js?v=34';
-import { WordTranslateGame } from './word-translate.js?v=34';
-import { sound } from './audio.js?v=34';
-import { PRAISE_PHRASES } from './data.js?v=34';
-import { StickersAlbum } from './stickers.js?v=34';
-import { FamilySyncManager } from './sync.js?v=34';
+import { AlphabetGame } from './alphabet.js?v=35';
+import { ReadingHubGame } from './reading-hub.js?v=35';
+import { WordsHubGame } from './words-hub.js?v=35';
+import { WordTranslateGame } from './word-translate.js?v=35';
+import { sound } from './audio.js?v=35';
+import { PRAISE_PHRASES } from './data.js?v=35';
+import { StickersAlbum } from './stickers.js?v=35';
+import { FamilySyncManager } from './sync.js?v=35';
 
 class App {
   constructor() {
@@ -37,6 +37,7 @@ class App {
     this.updateAlbumBadge();
     this.updateSyncUI();
     this.switchMode(this.currentMode, { silent: true });
+    this.maybeShowWhoPlaysModal();
     this.registerServiceWorker();
     if (this.syncManager.getCode()) {
       setTimeout(() => this.syncManager.syncNow(), 400);
@@ -73,11 +74,40 @@ class App {
     return base;
   }
 
+  migrateLegacyProgressToPlayer1() {
+    if (typeof localStorage === 'undefined') return;
+    if (localStorage.getItem('reading_game_per_player_migrated_v1')) return;
+
+    const pairs = [
+      ['reading_game_bukvar_mastered_ru', 'reading_game_player1_bukvar_mastered_ru'],
+      ['reading_game_bukvar_mastered_pl', 'reading_game_player1_bukvar_mastered_pl'],
+      ['reading_game_bukvar_mastered_en', 'reading_game_player1_bukvar_mastered_en'],
+      ['reading_game_traced_ru', 'reading_game_player1_traced_ru'],
+      ['reading_game_traced_pl', 'reading_game_player1_traced_pl'],
+      ['reading_game_traced_en', 'reading_game_player1_traced_en'],
+      ['reading_game_traced_variants_ru', 'reading_game_player1_traced_variants_ru'],
+      ['reading_game_traced_variants_pl', 'reading_game_player1_traced_variants_pl'],
+      ['reading_game_traced_variants_en', 'reading_game_player1_traced_variants_en'],
+      ['ap_completed_stories_v1', 'ap_completed_stories_v1_player1'],
+      ['wt_blitz_best', 'wt_blitz_best_player1'],
+      ['reading_game_tracer_prefs', 'reading_game_player1_tracer_prefs']
+    ];
+
+    for (const [oldKey, newKey] of pairs) {
+      const oldVal = localStorage.getItem(oldKey);
+      if (oldVal !== null && localStorage.getItem(newKey) === null) {
+        localStorage.setItem(newKey, oldVal);
+      }
+    }
+    localStorage.setItem('reading_game_per_player_migrated_v1', '1');
+  }
+
   initProfiles() {
+    this.migrateLegacyProgressToPlayer1();
     const legacyStars = parseInt(localStorage.getItem('reading_game_stars') || '0', 10) || 0;
     const defaultProfiles = {
       player1: { id: 'player1', name: 'Игрок 1', avatar: '👦', stars: legacyStars, stickers: [], lang: 'ru', difficulty: 'easy', lastMode: 'words', theme: 'day', updatedAt: 0 },
-      player2: { id: 'player2', name: 'Игрок 2', avatar: '👧', stars: 0, stickers: [], lang: 'ru', difficulty: 'easy', lastMode: 'words', theme: 'day', updatedAt: 0 }
+      player2: { id: 'player2', name: 'Игрок 2', avatar: '🦁', stars: 0, stickers: [], lang: 'ru', difficulty: 'easy', lastMode: 'words', theme: 'day', updatedAt: 0 }
     };
 
     let p1 = null;
@@ -130,7 +160,7 @@ class App {
 
     this.currentLang = targetLang;
     this.currentMode = targetMode;
-    this.saveProfile(this.activePlayerId);
+    this.saveProfile(this.activePlayerId, { touchTimestamp: false });
 
     sound.playLetterClick();
     this.syncDifficultyStorage(targetDiff, { forceBuilder: true });
@@ -139,11 +169,25 @@ class App {
       this.wordsHub.lang = targetLang;
       this.wordsHub.setDifficulty(targetDiff, { forceBuilder: true, rerender: false });
     }
-    if (this.alphabetGame) this.alphabetGame.lang = targetLang;
-    if (this.readingHub) this.readingHub.lang = targetLang;
+    if (this.alphabetGame) {
+      this.alphabetGame.lang = targetLang;
+      if (typeof this.alphabetGame.loadMasteredLetters === 'function') {
+        this.alphabetGame.masteredLetters = this.alphabetGame.loadMasteredLetters(targetLang);
+      }
+    }
+    if (this.readingHub) {
+      this.readingHub.lang = targetLang;
+      if (this.readingHub.afterPrimerGame && typeof this.readingHub.afterPrimerGame.loadCompleted === 'function') {
+        this.readingHub.afterPrimerGame.completedStories = this.readingHub.afterPrimerGame.loadCompleted();
+      }
+    }
     if (this.wordTranslate) {
       this.wordTranslate.lang = targetLang;
       this.wordTranslate.difficulty = targetDiff;
+      this.wordTranslate.blitzStreak = 0;
+      if (typeof this.wordTranslate.loadBlitzBest === 'function') {
+        this.wordTranslate.blitzBest = this.wordTranslate.loadBlitzBest();
+      }
     }
 
     this.btnLangRu.classList.toggle('active', targetLang === 'ru');
@@ -263,6 +307,25 @@ class App {
           ? (this.currentLang === 'ru' ? 'Активен ✓' : (this.currentLang === 'pl' ? 'Aktywny ✓' : 'Active ✓'))
           : (this.currentLang === 'ru' ? 'Выбрать' : (this.currentLang === 'pl' ? 'Wybierz' : 'Select'));
       }
+
+      // Карточки экрана входа «Кто сейчас играет?»
+      const whoCard = document.getElementById(`who-pick-${id}`);
+      const whoAv = document.getElementById(`who-avatar-${id}`);
+      const whoNm = document.getElementById(`who-name-${id}`);
+      const whoSt = document.getElementById(`who-stars-${id}`);
+      const whoStk = document.getElementById(`who-stickers-${id}`);
+      const whoMeta = document.getElementById(`who-meta-${id}`);
+      const stickerCount = Array.isArray(p.stickers) ? p.stickers.length : 0;
+      const stickerTotal = this.stickersAlbum ? this.stickersAlbum.getTotalCount() : 24;
+      const flag = p.lang === 'pl' ? '🇵🇱' : (p.lang === 'en' ? '🇬🇧' : '🇷🇺');
+      const diffIcon = p.difficulty === 'hard' ? '🚀' : '🐣';
+
+      if (whoCard) whoCard.classList.toggle('is-current', isActive);
+      if (whoAv) whoAv.textContent = p.avatar;
+      if (whoNm) whoNm.textContent = p.name;
+      if (whoSt) whoSt.textContent = p.stars;
+      if (whoStk) whoStk.textContent = `${stickerCount}/${stickerTotal}`;
+      if (whoMeta) whoMeta.textContent = `${flag} ${diffIcon}`;
     });
 
     // Поле ввода имени активного игрока
@@ -399,8 +462,18 @@ class App {
       || location.hostname === '127.0.0.1';
     if (!isSecure) return;
     window.addEventListener('load', () => {
-      navigator.serviceWorker.register('./sw.js?v=34').catch(() => {});
+      navigator.serviceWorker.register('./sw.js?v=35').catch(() => {});
     });
+  }
+
+  maybeShowWhoPlaysModal() {
+    if (typeof sessionStorage === 'undefined' || typeof document === 'undefined') return;
+    if (sessionStorage.getItem('reading_game_session_picked')) return;
+    const modal = document.getElementById('who-plays-modal');
+    if (modal) {
+      this.updateProfilesUI();
+      modal.classList.remove('hidden');
+    }
   }
 
   onRemoteStateApplied(remoteState) {
@@ -413,9 +486,7 @@ class App {
       const p2 = this.normalizeProfile(remoteState.profiles.player2, this.profiles.player2);
       this.profiles = { player1: p1, player2: p2 };
     }
-    if (remoteState.activePlayerId && this.profiles[remoteState.activePlayerId]) {
-      this.activePlayerId = remoteState.activePlayerId;
-    }
+    // activePlayerId остаётся локальным для каждого устройства (два брата могут играть одновременно)
 
     const activeProfile = this.profiles[this.activePlayerId];
     this.stars = activeProfile.stars || 0;
@@ -451,6 +522,9 @@ class App {
     if (this.wordTranslate) {
       this.wordTranslate.lang = this.currentLang;
       this.wordTranslate.difficulty = activeProfile.difficulty;
+      if (typeof this.wordTranslate.loadBlitzBest === 'function') {
+        this.wordTranslate.blitzBest = this.wordTranslate.loadBlitzBest();
+      }
     }
 
     if (prevLang !== this.currentLang || prevDiff !== activeProfile.difficulty) {
@@ -459,6 +533,8 @@ class App {
       this.alphabetGame.start();
     } else if (this.currentMode === 'reading' && this.readingHub) {
       this.readingHub.start();
+    } else if (this.currentMode === 'translate' && this.wordTranslate) {
+      this.wordTranslate.start();
     }
   }
 
@@ -591,6 +667,43 @@ class App {
       btnSyncDisconnect.addEventListener('click', () => {
         sound.playLetterClick();
         this.syncManager.clearCode();
+      });
+    }
+
+    // Стартовый выбор игрока «Кто сейчас играет?»
+    const whoModal = document.getElementById('who-plays-modal');
+    const markSessionPicked = () => {
+      try {
+        if (typeof sessionStorage !== 'undefined') {
+          sessionStorage.setItem('reading_game_session_picked', '1');
+        }
+      } catch (_) {}
+      if (whoModal) whoModal.classList.add('hidden');
+    };
+
+    ['player1', 'player2'].forEach(pid => {
+      const pickBtn = document.getElementById(`who-pick-${pid}`);
+      if (pickBtn) {
+        pickBtn.addEventListener('click', () => {
+          markSessionPicked();
+          if (this.activePlayerId !== pid) {
+            this.switchPlayer(pid);
+          } else {
+            sound.playLetterClick();
+          }
+        });
+      }
+    });
+
+    const btnWhoEdit = document.getElementById('btn-who-edit-profiles');
+    if (btnWhoEdit) {
+      btnWhoEdit.addEventListener('click', () => {
+        markSessionPicked();
+        sound.playLetterClick();
+        if (this.profileModal) {
+          this.updateProfilesUI();
+          this.profileModal.classList.remove('hidden');
+        }
       });
     }
 
@@ -998,6 +1111,24 @@ class App {
       modalProfileTitle.textContent = isRu 
         ? 'Кто сейчас играет?' 
         : (isPl ? 'Kto teraz gra?' : 'Who is playing?');
+    }
+    const whoPlaysTitle = document.getElementById('who-plays-title');
+    if (whoPlaysTitle) {
+      whoPlaysTitle.textContent = isRu
+        ? 'Кто сейчас играет?'
+        : (isPl ? 'Kto teraz gra?' : 'Who is playing?');
+    }
+    const whoPlaysSub = document.getElementById('who-plays-subtitle');
+    if (whoPlaysSub) {
+      whoPlaysSub.textContent = isRu
+        ? 'Выбери себя, чтобы звёздочки копились в твой профиль ⭐'
+        : (isPl ? 'Wybierz siebie, aby gwiazdki trafiały na Twoje konto ⭐' : 'Pick your profile so stars go to your bank ⭐');
+    }
+    const btnWhoEdit = document.getElementById('btn-who-edit-profiles');
+    if (btnWhoEdit) {
+      btnWhoEdit.textContent = isRu
+        ? '✏️ Настроить имена и значки'
+        : (isPl ? '✏️ Zmień imiona i ikonki' : '✏️ Edit names & icons');
     }
     const editTitle = document.getElementById('profile-edit-title');
     if (editTitle) {

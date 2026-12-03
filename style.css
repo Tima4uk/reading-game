@@ -8177,3 +8177,136 @@ body {
 :root[data-theme="space"] .sync-status-line.is-err {
   color: #f87171;
 }
+
+/* ========================================================
+   ЭКРАН ВЫБОРА ИГРОКА ПРИ ЗАПУСКЕ СЕССИИ (v35)
+   ======================================================== */
+.who-plays-card {
+  max-width: 520px;
+  padding: 28px 22px 22px;
+  text-align: center;
+}
+
+.who-plays-subtitle {
+  font-size: 0.94rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+  margin: 4px 0 18px;
+  line-height: 1.35;
+}
+
+.who-plays-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+@media (max-width: 339px) {
+  .who-plays-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.who-pick-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 160px;
+  padding: 16px 10px;
+  border-radius: 22px;
+  border: 2.5px solid var(--border-subtle);
+  background: var(--surface-muted);
+  color: var(--text-primary);
+  font-family: inherit;
+  box-shadow: 0 4px 0 var(--border-lip);
+  cursor: pointer;
+  transition: transform 0.14s var(--ease-spring), box-shadow 0.14s ease, border-color 0.14s ease, background-color 0.14s ease;
+}
+
+.who-pick-card:hover {
+  border-color: var(--primary-color);
+  background: var(--primary-soft);
+}
+
+.who-pick-card:active {
+  transform: translateY(3px);
+  box-shadow: 0 1px 0 var(--border-lip);
+}
+
+.who-pick-card.is-current {
+  background: var(--primary-soft);
+  border-color: var(--primary-color);
+  box-shadow: 0 4px 0 var(--primary-lip);
+}
+
+.who-pick-avatar {
+  font-size: 3.2rem;
+  line-height: 1.05;
+}
+
+.who-pick-name {
+  font-size: 1.15rem;
+  font-weight: 900;
+  color: var(--text-primary);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.who-pick-stats {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  font-size: 0.9rem;
+  font-weight: 800;
+  color: var(--text-secondary);
+}
+
+.who-pick-meta {
+  font-size: 0.82rem;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 10px;
+  background: var(--surface-card);
+  color: var(--text-secondary);
+  border: 1.5px solid var(--border-subtle);
+}
+
+.who-edit-link {
+  background: transparent;
+  border: none;
+  font-family: inherit;
+  font-size: 0.9rem;
+  font-weight: 800;
+  color: var(--primary-color);
+  padding: 8px 14px;
+  border-radius: 12px;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.who-edit-link:hover {
+  background: var(--primary-soft);
+}
+
+:root[data-theme="space"] .who-pick-card {
+  background: var(--surface-muted);
+  border-color: var(--border-subtle);
+  color: var(--text-primary);
+}
+
+:root[data-theme="space"] .who-pick-card.is-current {
+  background: var(--primary-soft);
+  border-color: var(--primary-color);
+}
+
+:root[data-theme="space"] .who-pick-meta {
+  background: var(--surface-card);
+  border-color: var(--border-subtle);
+  color: var(--text-secondary);
+}

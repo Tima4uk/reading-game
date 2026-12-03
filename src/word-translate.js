@@ -8,8 +8,8 @@
 // Направления: EN<->RU, PL<->RU, EN<->PL
 // Сложность: Легкий (базовая лексика) и Мастер (продвинутые слова и фразы)
 
-import { TRANSLATIONS_DATA, RUSSIAN_ALPHABET, POLISH_ALPHABET, ENGLISH_ALPHABET, shuffleArray } from './data.js?v=34';
-import { sound } from './audio.js?v=34';
+import { TRANSLATIONS_DATA, RUSSIAN_ALPHABET, POLISH_ALPHABET, ENGLISH_ALPHABET, shuffleArray } from './data.js?v=35';
+import { sound } from './audio.js?v=35';
 
 export class WordTranslateGame {
   constructor(options = {}) {
@@ -66,19 +66,33 @@ export class WordTranslateGame {
     this.feedbackTimeout = null;
   }
 
-  loadBlitzBest() {
+  getActivePlayerId() {
+    try {
+      const id = typeof localStorage !== 'undefined' ? localStorage.getItem('reading_game_active_player') : null;
+      return id === 'player2' ? 'player2' : 'player1';
+    } catch (_) {
+      return 'player1';
+    }
+  }
+
+  getBlitzBestKey(playerId = this.getActivePlayerId()) {
+    const pid = playerId === 'player2' ? 'player2' : 'player1';
+    return `wt_blitz_best_${pid}`;
+  }
+
+  loadBlitzBest(playerId = this.getActivePlayerId()) {
     try {
       if (typeof localStorage !== 'undefined') {
-        return parseInt(localStorage.getItem('wt_blitz_best') || '0', 10) || 0;
+        return parseInt(localStorage.getItem(this.getBlitzBestKey(playerId)) || '0', 10) || 0;
       }
     } catch (_) {}
     return 0;
   }
 
-  saveBlitzBest(val) {
+  saveBlitzBest(val, playerId = this.getActivePlayerId()) {
     try {
       if (typeof localStorage !== 'undefined') {
-        localStorage.setItem('wt_blitz_best', String(val));
+        localStorage.setItem(this.getBlitzBestKey(playerId), String(val));
       }
     } catch (_) {}
   }
@@ -136,6 +150,7 @@ export class WordTranslateGame {
 
   start() {
     this.stop();
+    this.blitzBest = this.loadBlitzBest();
     if (this.subMode === 'pairs') {
       this.startPairsRound();
     } else if (this.subMode === 'quiz') {

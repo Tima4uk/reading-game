@@ -1,6 +1,6 @@
 // Модуль «Умные слова»: «Найди рифму», «Лишнее слово» и «Прочитай сам (Слово ➔ Картинка)»
-import { RHYMES_DATA, ODD_ONE_OUT_DATA, WORDS_DATA, shuffleArray } from './data.js?v=34';
-import { sound } from './audio.js?v=34';
+import { RHYMES_DATA, ODD_ONE_OUT_DATA, WORDS_DATA, shuffleArray } from './data.js?v=35';
+import { sound } from './audio.js?v=35';
 
 export class WordLogicGame {
   constructor(options = {}) {

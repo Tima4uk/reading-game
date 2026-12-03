@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Comfortaa:wght@700&family=Marck+Script&family=Nunito:wght@600;700;800;900&family=Playwrite+PL:wght@400&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=34">
+  <link rel="stylesheet" href="style.css?v=35">
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>✨</text></svg>">
 </head>
@@ -115,7 +115,7 @@
         </div>
 
         <div class="player-card" id="card-player2">
-          <div class="player-avatar" id="avatar-player2">👧</div>
+          <div class="player-avatar" id="avatar-player2">🦁</div>
           <div class="player-info">
             <div class="player-name" id="name-player2">Игрок 2</div>
             <div class="player-meta-row">
@@ -237,6 +237,35 @@
   <!-- Модальное окно альбома наклеек -->
   <div class="modal-overlay hidden" id="album-modal"></div>
 
-  <script type="module" src="src/app.js?v=34"></script>
+  <!-- Быстрый экран выбора игрока при входе в сессию -->
+  <div class="modal-overlay hidden" id="who-plays-modal">
+    <div class="modal-card who-plays-card">
+      <h2 class="modal-title" id="who-plays-title">Кто сейчас играет?</h2>
+      <p class="who-plays-subtitle" id="who-plays-subtitle">Выбери себя, чтобы звёздочки копились в твой профиль ⭐</p>
+      <div class="who-plays-grid">
+        <button type="button" class="who-pick-card" id="who-pick-player1" data-player-id="player1">
+          <span class="who-pick-avatar" id="who-avatar-player1">👦</span>
+          <span class="who-pick-name" id="who-name-player1">Игрок 1</span>
+          <span class="who-pick-stats">
+            <span>⭐ <strong id="who-stars-player1">0</strong></span>
+            <span>🎁 <strong id="who-stickers-player1">0/24</strong></span>
+          </span>
+          <span class="who-pick-meta" id="who-meta-player1"></span>
+        </button>
+        <button type="button" class="who-pick-card" id="who-pick-player2" data-player-id="player2">
+          <span class="who-pick-avatar" id="who-avatar-player2">🦁</span>
+          <span class="who-pick-name" id="who-name-player2">Игрок 2</span>
+          <span class="who-pick-stats">
+            <span>⭐ <strong id="who-stars-player2">0</strong></span>
+            <span>🎁 <strong id="who-stickers-player2">0/24</strong></span>
+          </span>
+          <span class="who-pick-meta" id="who-meta-player2"></span>
+        </button>
+      </div>
+      <button type="button" class="who-edit-link" id="btn-who-edit-profiles">✏️ Настроить имена и значки</button>
+    </div>
+  </div>
+
+  <script type="module" src="src/app.js?v=35"></script>
 </body>
 </html>

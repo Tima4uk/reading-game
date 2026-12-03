@@ -1,8 +1,8 @@
 // Модуль «Первая книга для чтения после букваря» (7 историй с комиксами, мини-квестами, эмоциями и логикой)
 // Поддерживает RU / PL / EN и переключатель «По слогам / Обычный текст».
 
-import { shuffleArray } from './data.js?v=34';
-import { sound } from './audio.js?v=34';
+import { shuffleArray } from './data.js?v=35';
+import { sound } from './audio.js?v=35';
 
 const UI_TEXTS = {
   ru: {
@@ -1375,7 +1375,19 @@ export const AFTER_PRIMER_STORIES = {
   ]
 };
 
-const STORAGE_KEY = 'ap_completed_stories_v1';
+function getActivePlayerId() {
+  try {
+    const id = typeof localStorage !== 'undefined' ? localStorage.getItem('reading_game_active_player') : null;
+    return id === 'player2' ? 'player2' : 'player1';
+  } catch (_) {
+    return 'player1';
+  }
+}
+
+function getCompletedStorageKey(playerId = getActivePlayerId()) {
+  const pid = playerId === 'player2' ? 'player2' : 'player1';
+  return `ap_completed_stories_v1_${pid}`;
+}
 
 export class AfterPrimerGame {
   constructor(options = {}) {
@@ -1394,9 +1406,9 @@ export class AfterPrimerGame {
     this.advanceTimer = null;
   }
 
-  loadCompleted() {
+  loadCompleted(playerId = getActivePlayerId()) {
     try {
-      const raw = localStorage.getItem(STORAGE_KEY);
+      const raw = localStorage.getItem(getCompletedStorageKey(playerId));
       if (raw) {
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed)) return new Set(parsed);
@@ -1407,9 +1419,9 @@ export class AfterPrimerGame {
     return new Set();
   }
 
-  saveCompleted() {
+  saveCompleted(playerId = getActivePlayerId()) {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify([...this.completedStories]));
+      localStorage.setItem(getCompletedStorageKey(playerId), JSON.stringify([...this.completedStories]));
     } catch (e) {
       // Игнорируем ошибку записи
     }
@@ -1456,6 +1468,7 @@ export class AfterPrimerGame {
 
   start() {
     this.stop();
+    this.completedStories = this.loadCompleted();
     if (!this.container) return;
     this.render();
   }

@@ -1,13 +1,13 @@
 // Service Worker для офлайн-работы PWA «Словознайка»
-const CACHE_NAME = 'slovo-pwa-v34';
+const CACHE_NAME = 'slovo-pwa-v35';
 
 const PRECACHE_URLS = [
   './',
   './index.html',
-  './style.css?v=34',
+  './style.css?v=35',
   './manifest.json',
-  './src/app.js?v=34',
-  './src/sync.js?v=34'
+  './src/app.js?v=35',
+  './src/sync.js?v=35'
 ];
 
 self.addEventListener('install', (event) => {
