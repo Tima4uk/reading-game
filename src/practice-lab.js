@@ -6,11 +6,11 @@
 // 5. 🥁 Барабан слогов (отстукивание слогов в ритм)
 // 6. 🪞 Буквы-шалунишки (поиск и исправление отзеркаленных букв)
 
-import { VOWELS, shuffleArray } from './data.js?v=35';
-import { sound, getBlendStretchSound } from './audio.js?v=35';
-import { getOrderedAlphabetData } from './letter-lessons.js?v=35';
-import { SYLLABLE_WORDS_DATA } from './kocham-czytac.js?v=35';
-import { LetterTracer, loadTracedLetters, loadTracerPrefs } from './letter-tracer.js?v=35';
+import { VOWELS, shuffleArray } from './data.js?v=39';
+import { sound } from './audio.js?v=39';
+import { getOrderedAlphabetData } from './letter-lessons.js?v=39';
+import { SYLLABLE_WORDS_DATA } from './kocham-czytac.js?v=39';
+import { LetterTracer, loadTracedLetters, loadTracerPrefs } from './letter-tracer.js?v=39';
 
 // ==========================================
 // 1. БАЗА ДАННЫХ ДЛЯ «МАГНИТА СЛОГОВ»
@@ -876,6 +876,20 @@ export function pickConflictFreePairs(lang = 'ru', count = 4) {
   return shuffleArray(source).slice(0, count);
 }
 
+function getActivePlayerId() {
+  try {
+    const id = typeof localStorage !== 'undefined' ? localStorage.getItem('reading_game_active_player') : null;
+    return id === 'player2' ? 'player2' : 'player1';
+  } catch (_) {
+    return 'player1';
+  }
+}
+
+function getBlendsStorageKey(playerId = getActivePlayerId()) {
+  const pid = playerId === 'player2' ? 'player2' : 'player1';
+  return `reading_game_${pid}_blends_v1`;
+}
+
 export class PracticeLabGame {
   constructor(options = {}) {
     this.container = options.container;
@@ -896,7 +910,7 @@ export class PracticeLabGame {
     this.blendPairIdx = 0;
     this.blendProgress = 0;
     this.blendCompleted = false;
-    this.completedBlends = new Set();
+    this.completedBlends = this.loadCompletedBlends();
     this.blendPhonemeSpoken = false;
     this.blendLeftSpokenAudio = false;
 
@@ -1005,8 +1019,29 @@ export class PracticeLabGame {
     this.start();
   }
 
+  loadCompletedBlends(playerId = getActivePlayerId()) {
+    try {
+      const raw = localStorage.getItem(getBlendsStorageKey(playerId));
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) return new Set(parsed);
+      }
+    } catch (_) {}
+    return new Set();
+  }
+
+  saveCompletedBlends(playerId = getActivePlayerId()) {
+    try {
+      localStorage.setItem(getBlendsStorageKey(playerId), JSON.stringify([...this.completedBlends]));
+      if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+        window.dispatchEvent(new CustomEvent('slovo-local-progress'));
+      }
+    } catch (_) {}
+  }
+
   start() {
     this.stop();
+    this.completedBlends = this.loadCompletedBlends();
     this.ensureGameState();
     this.render();
   }
@@ -1023,6 +1058,9 @@ export class PracticeLabGame {
 
   openMode(mode) {
     this.stop();
+    if (mode === 'blend') {
+      this.completedBlends = this.loadCompletedBlends();
+    }
     this.gameMode = mode;
     this.ensureGameState();
     this.render();
@@ -1227,27 +1265,73 @@ export class PracticeLabGame {
   // ==========================================
   getBlendTrailText(leftChar, rightChar, syl, mode, progressPct, fused) {
     if (fused) {
-      if (mode === 'vc') {
-        return `${leftChar.toLowerCase().repeat(4)}...${rightChar.toLowerCase()} ➔ ${syl}!`;
-      }
-      if (getBlendStretchSound(leftChar, this.lang)) {
-        return `${leftChar.toLowerCase().repeat(4)}...${rightChar.toLowerCase().repeat(4)} ➔ ${syl}!`;
-      }
-      return `${leftChar.toLowerCase()}${rightChar.toLowerCase().repeat(4)} ➔ ${syl}!`;
+      return `${leftChar} + ${rightChar} = ${syl}!`;
     }
     if (progressPct >= 0.12) {
-      if (getBlendStretchSound(leftChar, this.lang)) {
-        const count = Math.max(2, Math.min(6, Math.round(2 + progressPct * 5)));
-        return `${leftChar.toLowerCase().repeat(count)}...`;
-      }
-      return `${leftChar} ➔ ${rightChar}...`;
+      return `${leftChar} ➔ ${rightChar}`;
     }
     return this.getCopy().blendRailHint;
   }
 
+  getBlendStats(lang = this.lang) {
+    const sets = BLENDING_SETS[lang] || BLENDING_SETS.ru;
+    let totalPairs = 0;
+    let donePairs = 0;
+    const vowelTotals = new Map();
+    const vowelDone = new Map();
+    const consStats = new Map();
+
+    for (const s of sets) {
+      let cDone = 0;
+      const cTotal = s.pairs.length;
+      totalPairs += cTotal;
+      for (const p of s.pairs) {
+        vowelTotals.set(p.v, (vowelTotals.get(p.v) || 0) + 1);
+        if (this.completedBlends.has(`${lang}_${s.c}_${p.v}`)) {
+          donePairs += 1;
+          cDone += 1;
+          vowelDone.set(p.v, (vowelDone.get(p.v) || 0) + 1);
+        }
+      }
+      consStats.set(s.c, { done: cDone, total: cTotal });
+    }
+    return { sets, totalPairs, donePairs, vowelTotals, vowelDone, consStats };
+  }
+
+  getBlendSummaryText(consC, stats = this.getBlendStats(this.lang)) {
+    const cStat = stats.consStats.get(consC) || { done: 0, total: 0 };
+    const check = cStat.done >= cStat.total && cStat.total > 0 ? ' ✓' : '';
+    if (this.lang === 'ru') {
+      return `Согласная «${consC}»: ${cStat.done}/${cStat.total}${check} · Всего слогов: ${stats.donePairs}/${stats.totalPairs}`;
+    }
+    if (this.lang === 'pl') {
+      return `Spółgłoska „${consC}”: ${cStat.done}/${cStat.total}${check} · Razem sylab: ${stats.donePairs}/${stats.totalPairs}`;
+    }
+    return `Consonant "${consC}": ${cStat.done}/${cStat.total}${check} · Total syllables: ${stats.donePairs}/${stats.totalPairs}`;
+  }
+
+  formatConsPillHTML(cLabel, cStat) {
+    const isDone = cStat.done >= cStat.total && cStat.total > 0;
+    if (isDone) return `${cLabel} ✓`;
+    if (cStat.done > 0) return `${cLabel} <span class="pl-pill-sub">${cStat.done}/${cStat.total}</span>`;
+    return `${cLabel}`;
+  }
+
+  formatVowelPillHTML(pair, pairDone, vDone, vTotal) {
+    const vowelMastered = vDone >= vTotal && vTotal > 0;
+    if (vowelMastered) {
+      return `<span>${pair.syl} ✓</span><span class="pl-vowel-sub">${vDone}/${vTotal}</span>`;
+    }
+    if (pairDone) {
+      return `<span>${pair.syl}</span><span class="pl-vowel-sub">${vDone}/${vTotal}</span>`;
+    }
+    return `<span>${pair.v}</span>${vDone > 0 ? `<span class="pl-vowel-sub">${vDone}/${vTotal}</span>` : ''}`;
+  }
+
   renderBlendHTML() {
     const copy = this.getCopy();
-    const sets = BLENDING_SETS[this.lang] || BLENDING_SETS.ru;
+    const stats = this.getBlendStats(this.lang);
+    const sets = stats.sets;
     const consIdx = Math.min(this.blendConsIdx, sets.length - 1);
     this.blendConsIdx = consIdx;
     const consObj = sets[consIdx];
@@ -1267,24 +1351,35 @@ export class PracticeLabGame {
         <h3 class="pl-game-title">🚂 ${copy.blendTitle}</h3>
         <p class="pl-game-sub">${copy.blendHint}</p>
 
+        <div class="pl-blend-progress" id="pl-blend-progress">${this.getBlendSummaryText(consObj.c, stats)}</div>
+
         <div class="pl-cons-bar">
-          ${sets.map((s, idx) => `
-            <button type="button"
-                    class="pl-pill-btn ${idx === consIdx ? 'active' : ''}"
-                    data-blend-c="${idx}">
-              ${s.c}
-            </button>
-          `).join('')}
+          ${sets.map((s, idx) => {
+            const cStat = stats.consStats.get(s.c) || { done: 0, total: s.pairs.length };
+            const isDone = cStat.done >= cStat.total && cStat.total > 0;
+            const isPartial = !isDone && cStat.done > 0;
+            return `
+              <button type="button"
+                      class="pl-pill-btn ${idx === consIdx ? 'active' : ''} ${isDone ? 'done' : (isPartial ? 'partial' : '')}"
+                      data-blend-c="${idx}">
+                ${this.formatConsPillHTML(s.c, cStat)}
+              </button>
+            `;
+          }).join('')}
         </div>
 
         <div class="pl-vowel-bar">
           ${consObj.pairs.map((p, idx) => {
-            const done = this.completedBlends.has(`${this.lang}_${consObj.c}_${p.v}`);
+            const pairDone = this.completedBlends.has(`${this.lang}_${consObj.c}_${p.v}`);
+            const vDone = stats.vowelDone.get(p.v) || 0;
+            const vTotal = stats.vowelTotals.get(p.v) || 1;
+            const vowelMastered = vDone >= vTotal && vTotal > 0;
+            const cls = vowelMastered ? 'vowel-mastered' : (pairDone ? 'pair-done' : '');
             return `
               <button type="button"
-                      class="pl-vowel-pill ${idx === pairIdx ? 'active' : ''} ${done ? 'done' : ''}"
+                      class="pl-vowel-pill ${idx === pairIdx ? 'active' : ''} ${cls}"
                       data-blend-v="${idx}">
-                ${p.v}${done ? ' ✓' : ''}
+                ${this.formatVowelPillHTML(p, pairDone, vDone, vTotal)}
               </button>
             `;
           }).join('')}
@@ -1358,11 +1453,11 @@ export class PracticeLabGame {
     const isNew = !this.completedBlends.has(blendKey);
     if (isNew) {
       this.completedBlends.add(blendKey);
+      this.saveCompletedBlends();
       this.onStarEarned(1);
     }
     this.onWinEffect();
 
-    const alreadySpokeLeft = this.blendLeftSpokenAudio;
     sound.playSnap();
     this.addTimer(() => {
       sound.speakSyllableBlend({
@@ -1370,16 +1465,34 @@ export class PracticeLabGame {
         right: rightChar,
         syl: pair.syl,
         lang: this.lang,
-        mode,
-        alreadySpokeLeft
+        mode
       });
-    }, 140);
+    }, 60);
 
-    const activeVBtn = this.container.querySelector(`[data-blend-v="${this.blendPairIdx}"]`);
-    if (activeVBtn && !activeVBtn.classList.contains('done')) {
-      activeVBtn.classList.add('done');
-      activeVBtn.textContent = `${pair.v} ✓`;
+    const stats = this.getBlendStats(this.lang);
+    const summaryEl = this.container.querySelector('#pl-blend-progress');
+    if (summaryEl) {
+      summaryEl.textContent = this.getBlendSummaryText(consObj.c, stats);
     }
+    const cBtn = this.container.querySelector(`[data-blend-c="${this.blendConsIdx}"]`);
+    if (cBtn) {
+      const cStat = stats.consStats.get(consObj.c) || { done: 0, total: consObj.pairs.length };
+      const isConsDone = cStat.done >= cStat.total && cStat.total > 0;
+      cBtn.classList.toggle('done', isConsDone);
+      cBtn.classList.toggle('partial', !isConsDone && cStat.done > 0);
+      cBtn.innerHTML = this.formatConsPillHTML(consObj.c, cStat);
+    }
+    consObj.pairs.forEach((p, idx) => {
+      const vBtn = this.container.querySelector(`[data-blend-v="${idx}"]`);
+      if (!vBtn) return;
+      const pairDone = this.completedBlends.has(`${this.lang}_${consObj.c}_${p.v}`);
+      const vDone = stats.vowelDone.get(p.v) || 0;
+      const vTotal = stats.vowelTotals.get(p.v) || 1;
+      const vowelMastered = vDone >= vTotal && vTotal > 0;
+      vBtn.classList.toggle('vowel-mastered', vowelMastered);
+      vBtn.classList.toggle('pair-done', !vowelMastered && pairDone);
+      vBtn.innerHTML = this.formatVowelPillHTML(p, pairDone, vDone, vTotal);
+    });
 
     if (resultEl) {
       resultEl.classList.add('visible');
@@ -1484,6 +1597,7 @@ export class PracticeLabGame {
     let pointerId = null;
     let startX = 0;
     let moved = false;
+    let lastChugStep = -1;
 
     const resetEarlyDrag = () => {
       handle.style.transform = 'translate3d(0px, 0, 0)';
@@ -1491,7 +1605,6 @@ export class PracticeLabGame {
       this.blendLeftSpokenAudio = false;
       const whisper = this.container.querySelector('#pl-rail-whisper');
       if (whisper) whisper.textContent = copy.blendRailHint;
-      sound.stopSpeech();
     };
 
     handle.addEventListener('pointerdown', (e) => {
@@ -1502,14 +1615,14 @@ export class PracticeLabGame {
           right: rightChar,
           syl: pair.syl,
           lang: this.lang,
-          mode,
-          alreadySpokeLeft: false
+          mode
         });
         return;
       }
       e.preventDefault();
       dragActive = true;
       moved = false;
+      lastChugStep = -1;
       pointerId = e.pointerId;
       startX = e.clientX;
       try {
@@ -1536,9 +1649,10 @@ export class PracticeLabGame {
         whisper.textContent = this.getBlendTrailText(leftChar, rightChar, pair.syl, mode, pct, false);
       }
 
-      if (pct >= 0.12 && !this.blendPhonemeSpoken) {
-        this.blendPhonemeSpoken = true;
-        this.blendLeftSpokenAudio = sound.speakBlendStart(leftChar, this.lang);
+      const step = Math.floor(pct * 5);
+      if (pct >= 0.08 && step > lastChugStep && pct < 0.78) {
+        lastChugStep = step;
+        sound.playTrainStep(pct);
       }
       if (pct >= 0.78) {
         dragActive = false;
@@ -1553,8 +1667,7 @@ export class PracticeLabGame {
       handle.classList.remove('dragging');
       if (!moved) {
         sound.playLetterClick();
-        const spoke = sound.speakBlendStart(leftChar, this.lang);
-        if (!spoke) sound.speakLetter(leftChar, this.lang);
+        sound.speakPhoneme(leftChar, this.lang);
       } else if (!this.blendCompleted) {
         resetEarlyDrag();
       }

@@ -1,6 +1,6 @@
 // Модуль аудио: Синтез звуковых эффектов (Web Audio API), локальные аудиоклипы (assets/audio/) и озвучивание речи (SpeechSynthesis API)
 
-import { getLetterPhonics, getDigraphPhonics } from './phonics.js?v=35';
+import { getLetterPhonics, getDigraphPhonics } from './phonics.js?v=39';
 
 // Произношение отдельных букв (чтобы согласные не проглатывались как предлоги, а Ъ/Ь не молчали)
 const RU_LETTER_SPOKEN = {
@@ -412,6 +412,8 @@ const EN_SPOKEN_OVERRIDES = {
   'SA': 'sah', 'SE': 'seh', 'SI': 'see', 'SO': 'soh', 'SU': 'soo', 'SY': 'sigh',
   'KA': 'kah', 'KE': 'keh', 'KI': 'kee', 'KO': 'koh', 'KU': 'koo', 'KY': 'kie',
   'RA': 'rah', 'RE': 'reh', 'RI': 'ree', 'RO': 'roh', 'RU': 'roo', 'RY': 'rye',
+  'FA': 'fah', 'FE': 'feh', 'FI': 'fee', 'FO': 'foh', 'FU': 'foo',
+  'HA': 'hah', 'HE': 'heh', 'HI': 'hee', 'HO': 'hoh', 'HU': 'hoo',
   // Закрытые слоги
   'AM': 'am', 'EM': 'emm', 'IM': 'imm', 'OM': 'ohm', 'UM': 'um', 'YM': 'imm',
   'AP': 'app', 'EP': 'epp', 'IP': 'ipp', 'OP': 'opp', 'UP': 'up', 'YP': 'ipp',
@@ -528,58 +530,12 @@ export function stretchSyllableText(syl, spokenSyl, lang = 'ru', mode = 'cv') {
   return base.replace(/([aeiouy])/, '$1$1$1');
 }
 
-export function buildBlendSpeechPlan({ left, right, syl, lang = 'ru', mode = 'cv', alreadySpokeLeft = false } = {}) {
-  const leftStretch = getBlendStretchSound(left, lang);
-  const rightStretch = getBlendStretchSound(right, lang);
+export function buildBlendSpeechPlan({ left, right, syl, lang = 'ru', mode = 'cv' } = {}) {
   const spokenSyl = normalizeWordText(syl, lang);
-  const stretchedSyl = stretchSyllableText(syl, spokenSyl, lang, mode);
-
-  if (mode === 'vc') {
-    if (alreadySpokeLeft && leftStretch) {
-      return {
-        cancelFirst: false,
-        items: [
-          { text: stretchedSyl, rate: 0.62, pitch: 1.06 },
-          { text: spokenSyl, rate: 0.82, pitch: 1.08 }
-        ]
-      };
-    }
-    return {
-      cancelFirst: true,
-      items: [
-        ...(leftStretch ? [{ text: leftStretch, rate: 0.56, pitch: 1.02 }] : []),
-        { text: stretchedSyl, rate: 0.62, pitch: 1.06 },
-        { text: spokenSyl, rate: 0.82, pitch: 1.08 }
-      ]
-    };
-  }
-
-  if (leftStretch && rightStretch) {
-    if (alreadySpokeLeft) {
-      return {
-        cancelFirst: false,
-        items: [
-          { text: rightStretch, rate: 0.58, pitch: 1.06 },
-          { text: spokenSyl, rate: 0.80, pitch: 1.08 }
-        ]
-      };
-    }
-    return {
-      cancelFirst: true,
-      items: [
-        { text: leftStretch, rate: 0.56, pitch: 1.02 },
-        { text: rightStretch, rate: 0.58, pitch: 1.06 },
-        { text: spokenSyl, rate: 0.80, pitch: 1.08 }
-      ]
-    };
-  }
-
+  if (!spokenSyl) return { cancelFirst: true, items: [] };
   return {
     cancelFirst: true,
-    items: [
-      { text: stretchedSyl, rate: 0.60, pitch: 1.04 },
-      { text: spokenSyl, rate: 0.82, pitch: 1.08 }
-    ]
+    items: [{ text: spokenSyl, rate: 0.74, pitch: 1.06 }]
   };
 }
 
@@ -603,7 +559,7 @@ class SoundEngine {
     if (typeof window === 'undefined' || typeof fetch !== 'function') return;
     if (window.location && window.location.protocol === 'file:') return;
     try {
-      const resp = await fetch('assets/audio/manifest.json?v=35');
+      const resp = await fetch('assets/audio/manifest.json?v=39');
       if (resp && resp.ok) {
         this.audioManifest = await resp.json();
       }
@@ -799,20 +755,16 @@ class SoundEngine {
     }
   }
 
-  // Плавное начало тянущегося звука при движении паровозика
+  // Быстрое произнесение чистого звука при нажатии на паровозик
   speakBlendStart(letter, lang = 'ru') {
-    const stretch = getBlendStretchSound(letter, lang);
-    if (stretch) {
-      this._queueUtterances([{ text: stretch, rate: 0.56, pitch: 1.02 }], lang, { cancelFirst: true });
-      return true;
-    }
-    this.playReelTick();
-    return false;
+    if (!letter) return false;
+    this.speakPhoneme(letter, lang);
+    return true;
   }
 
-  // Плавное слияние слога в «Магните слогов» («ммм...ааа -> ма»)
-  speakSyllableBlend({ left, right, syl, lang = 'ru', mode = 'cv', alreadySpokeLeft = false } = {}) {
-    const plan = buildBlendSpeechPlan({ left, right, syl, lang, mode, alreadySpokeLeft });
+  // Плавное слияние слога в «Магните слогов» (без тройного повтора гласных и зависания очереди)
+  speakSyllableBlend({ left, right, syl, lang = 'ru', mode = 'cv' } = {}) {
+    const plan = buildBlendSpeechPlan({ left, right, syl, lang, mode });
     if (!plan || !plan.items || plan.items.length === 0) return;
     this._queueUtterances(plan.items, lang, { cancelFirst: plan.cancelFirst });
   }
@@ -1089,6 +1041,33 @@ class SoundEngine {
 
     gain.gain.setValueAtTime(0.12, now);
     gain.gain.exponentialRampToValueAtTime(0.005, now + 0.045);
+
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+
+    osc.start(now);
+    osc.stop(now + 0.05);
+  }
+
+  // Мягкий ритмичный стук колёс при движении паровозика по рельсам (без задержек TTS)
+  playTrainStep(progressPct = 0) {
+    if (!this.soundEnabled) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const pct = Math.max(0, Math.min(1, Number(progressPct) || 0));
+    const now = ctx.currentTime;
+    const baseFreq = 340 + pct * 260;
+
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(baseFreq, now);
+    osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.15, now + 0.04);
+
+    gain.gain.setValueAtTime(0.10, now);
+    gain.gain.exponentialRampToValueAtTime(0.002, now + 0.045);
 
     osc.connect(gain);
     gain.connect(ctx.destination);

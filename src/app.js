@@ -1,12 +1,12 @@
 // Главный модуль приложения: Управление режимами, языками, звездами и конфетти
-import { AlphabetGame } from './alphabet.js?v=35';
-import { ReadingHubGame } from './reading-hub.js?v=35';
-import { WordsHubGame } from './words-hub.js?v=35';
-import { WordTranslateGame } from './word-translate.js?v=35';
-import { sound } from './audio.js?v=35';
-import { PRAISE_PHRASES } from './data.js?v=35';
-import { StickersAlbum } from './stickers.js?v=35';
-import { FamilySyncManager } from './sync.js?v=38';
+import { AlphabetGame } from './alphabet.js?v=39';
+import { ReadingHubGame } from './reading-hub.js?v=39';
+import { WordsHubGame } from './words-hub.js?v=39';
+import { WordTranslateGame } from './word-translate.js?v=39';
+import { sound } from './audio.js?v=39';
+import { PRAISE_PHRASES } from './data.js?v=39';
+import { StickersAlbum } from './stickers.js?v=39';
+import { FamilySyncManager } from './sync.js?v=39';
 
 class App {
   constructor() {
@@ -181,10 +181,21 @@ class App {
       if (typeof this.alphabetGame.loadMasteredLetters === 'function') {
         this.alphabetGame.masteredLetters = this.alphabetGame.loadMasteredLetters(targetLang);
       }
+      if (this.alphabetGame.practiceGame && typeof this.alphabetGame.practiceGame.loadCompletedBlends === 'function') {
+        this.alphabetGame.practiceGame.completedBlends = this.alphabetGame.practiceGame.loadCompletedBlends();
+      }
     }
     if (this.readingHub) {
       this.readingHub.lang = targetLang;
-      if (this.readingHub.afterPrimerGame && typeof this.readingHub.afterPrimerGame.loadCompleted === 'function') {
+      if (this.readingHub.practiceGame && typeof this.readingHub.practiceGame.loadCompletedBlends === 'function') {
+        this.readingHub.practiceGame.completedBlends = this.readingHub.practiceGame.loadCompletedBlends();
+      }
+      if (this.readingHub.workbooksGame && typeof this.readingHub.workbooksGame.loadProgress === 'function') {
+        this.readingHub.workbooksGame.loadProgress();
+      }
+      if (this.readingHub.afterPrimerGame && typeof this.readingHub.afterPrimerGame.reloadFromStorage === 'function') {
+        this.readingHub.afterPrimerGame.reloadFromStorage();
+      } else if (this.readingHub.afterPrimerGame && typeof this.readingHub.afterPrimerGame.loadCompleted === 'function') {
         this.readingHub.afterPrimerGame.completedStories = this.readingHub.afterPrimerGame.loadCompleted();
       }
     }
@@ -469,7 +480,7 @@ class App {
       || location.hostname === '127.0.0.1';
     if (!isSecure) return;
     window.addEventListener('load', () => {
-      navigator.serviceWorker.register('./sw.js?v=38').catch(() => {});
+      navigator.serviceWorker.register('./sw.js?v=39').catch(() => {});
     });
   }
 
@@ -531,7 +542,18 @@ class App {
     if (this.alphabetGame && typeof this.alphabetGame.loadMasteredLetters === 'function') {
       this.alphabetGame.masteredLetters = this.alphabetGame.loadMasteredLetters(this.currentLang);
     }
-    if (this.readingHub && this.readingHub.afterPrimerGame && typeof this.readingHub.afterPrimerGame.loadCompleted === 'function') {
+    if (this.alphabetGame && this.alphabetGame.practiceGame && typeof this.alphabetGame.practiceGame.loadCompletedBlends === 'function') {
+      this.alphabetGame.practiceGame.completedBlends = this.alphabetGame.practiceGame.loadCompletedBlends();
+    }
+    if (this.readingHub && this.readingHub.practiceGame && typeof this.readingHub.practiceGame.loadCompletedBlends === 'function') {
+      this.readingHub.practiceGame.completedBlends = this.readingHub.practiceGame.loadCompletedBlends();
+    }
+    if (this.readingHub && this.readingHub.workbooksGame && typeof this.readingHub.workbooksGame.loadProgress === 'function') {
+      this.readingHub.workbooksGame.loadProgress();
+    }
+    if (this.readingHub && this.readingHub.afterPrimerGame && typeof this.readingHub.afterPrimerGame.reloadFromStorage === 'function') {
+      this.readingHub.afterPrimerGame.reloadFromStorage();
+    } else if (this.readingHub && this.readingHub.afterPrimerGame && typeof this.readingHub.afterPrimerGame.loadCompleted === 'function') {
       this.readingHub.afterPrimerGame.completedStories = this.readingHub.afterPrimerGame.loadCompleted();
     }
     if (this.wordsHub) {
@@ -729,6 +751,14 @@ class App {
         if (this.profileModal) {
           this.updateProfilesUI();
           this.profileModal.classList.remove('hidden');
+        }
+      });
+    }
+
+    if (typeof window !== 'undefined') {
+      window.addEventListener('slovo-local-progress', () => {
+        if (this.syncManager) {
+          this.syncManager.scheduleSync();
         }
       });
     }

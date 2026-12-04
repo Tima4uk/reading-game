@@ -1,0 +1,7 @@
+Miama Nueva (MiamaNuevaMedium.ttf)
+Author: Linus Romer
+License: SIL Open Font License 1.1 (OFL-1.1)
+Source: https://fontlibrary.org/en/font/miama-nueva / CTAN package "miama"
+
+Copyright (c) Linus Romer. Licensed under the SIL Open Font License, Version 1.1.
+This license is available with a FAQ at: https://scripts.sil.org/OFL

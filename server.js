@@ -204,6 +204,63 @@ function extractPlayerProgress(rawState, playerId) {
   return {};
 }
 
+const WB_ARRAY_KEYS = [
+  'vowelsTapped', 'vowelPairsTapped', 'onomatTapped',
+  'walkedSyllables', 'syllablesOpenDone', 'syllablesClosedDone',
+  'walkedDigraphs', 'digraphGroupsDone', 'sentencesSolved', 'senWordsSolved'
+];
+const WB_COUNT_KEYS = [
+  'vowelQuizCount', 'vowelWordCount', 'onomatQuizCount', 'onomatReadCount',
+  'syllableQuizCount', 'sylBuildCount', 'digraphQuizCount', 'digFillCount'
+];
+const STORY_STEP_FLAGS = ['huntDone', 'questDone', 'emotionDone', 'factsDone', 'seqDone'];
+
+function mergeWorkbooksProgress(existingWb, incomingWb) {
+  const a = existingWb && typeof existingWb === 'object' && !Array.isArray(existingWb) ? existingWb : {};
+  const b = incomingWb && typeof incomingWb === 'object' && !Array.isArray(incomingWb) ? incomingWb : {};
+  const out = {};
+
+  for (const lang of ['ru', 'pl', 'en']) {
+    const aLang = a[lang] && typeof a[lang] === 'object' ? a[lang] : {};
+    const bLang = b[lang] && typeof b[lang] === 'object' ? b[lang] : {};
+    const mergedLang = {};
+
+    for (const key of WB_ARRAY_KEYS) {
+      const aArr = Array.isArray(aLang[key]) ? aLang[key] : [];
+      const bArr = Array.isArray(bLang[key]) ? bLang[key] : [];
+      mergedLang[key] = sanitizeStringArray([...aArr, ...bArr], 256);
+    }
+    for (const key of WB_COUNT_KEYS) {
+      const aVal = Number(aLang[key]) || 0;
+      const bVal = Number(bLang[key]) || 0;
+      mergedLang[key] = Math.min(9999, Math.max(0, Math.floor(Math.max(aVal, bVal))));
+    }
+    out[lang] = mergedLang;
+  }
+  return out;
+}
+
+function mergeStorySteps(existingSteps, incomingSteps) {
+  const a = existingSteps && typeof existingSteps === 'object' && !Array.isArray(existingSteps) ? existingSteps : {};
+  const b = incomingSteps && typeof incomingSteps === 'object' && !Array.isArray(incomingSteps) ? incomingSteps : {};
+  const out = {};
+  const allKeys = new Set([...Object.keys(a), ...Object.keys(b)]);
+
+  for (const rawKey of allKeys) {
+    const key = String(rawKey || '').trim().slice(0, 48);
+    if (!key) continue;
+    const aObj = a[rawKey] && typeof a[rawKey] === 'object' ? a[rawKey] : {};
+    const bObj = b[rawKey] && typeof b[rawKey] === 'object' ? b[rawKey] : {};
+    const mergedFlags = {};
+    for (const flag of STORY_STEP_FLAGS) {
+      mergedFlags[flag] = Boolean(aObj[flag] || bObj[flag]);
+    }
+    out[key] = mergedFlags;
+    if (Object.keys(out).length >= 64) break;
+  }
+  return out;
+}
+
 function mergePlayerProgress(existingProg, incomingProg, incomingWinsPrefs = true) {
   const a = existingProg && typeof existingProg === 'object' ? existingProg : {};
   const b = incomingProg && typeof incomingProg === 'object' ? incomingProg : {};
@@ -218,6 +275,15 @@ function mergePlayerProgress(existingProg, incomingProg, incomingWinsPrefs = tru
     ],
     128
   );
+  const completedBlends = sanitizeStringArray(
+    [
+      ...(Array.isArray(a.completedBlends) ? a.completedBlends : []),
+      ...(Array.isArray(b.completedBlends) ? b.completedBlends : [])
+    ],
+    512
+  );
+  const workbooksProgress = mergeWorkbooksProgress(a.workbooksProgress, b.workbooksProgress);
+  const storySteps = mergeStorySteps(a.storySteps, b.storySteps);
 
   const blitzBest = Math.min(
     999999,
@@ -237,6 +303,9 @@ function mergePlayerProgress(existingProg, incomingProg, incomingWinsPrefs = tru
     tracedLetters,
     tracedVariants,
     completedStories,
+    completedBlends,
+    workbooksProgress,
+    storySteps,
     blitzBest,
     tracerPrefs
   };

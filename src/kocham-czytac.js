@@ -1,8 +1,8 @@
 // Модуль «Тетради Kocham Czytać» (по методике проф. Ягоды Цешиньской — Metoda Krakowska, Zeszyty 1–18)
 // и база слов по слогам для «Собери слово»
 
-import { shuffleArray } from './data.js?v=35';
-import { sound } from './audio.js?v=35';
+import { shuffleArray } from './data.js?v=39';
+import { sound } from './audio.js?v=39';
 
 // Слова, разбитые на слоги, с лишним «слогом-ловушкой» (дистрактором)
 export const SYLLABLE_WORDS_DATA = {
@@ -530,6 +530,72 @@ export const WORKBOOKS_DATA = {
   }
 };
 
+const WORKBOOK_LANGS = ['ru', 'pl', 'en'];
+
+function getActivePlayerId() {
+  try {
+    const id = typeof localStorage !== 'undefined' ? localStorage.getItem('reading_game_active_player') : null;
+    return id === 'player2' ? 'player2' : 'player1';
+  } catch (_) {
+    return 'player1';
+  }
+}
+
+function getWorkbooksStorageKey(playerId = getActivePlayerId()) {
+  const pid = playerId === 'player2' ? 'player2' : 'player1';
+  return `reading_game_${pid}_workbooks_v1`;
+}
+
+function createEmptyLangProgress() {
+  return {
+    vowelsTapped: [],
+    vowelPairsTapped: [],
+    vowelQuizCount: 0,
+    vowelWordCount: 0,
+    onomatTapped: [],
+    onomatQuizCount: 0,
+    onomatReadCount: 0,
+    walkedSyllables: [],
+    syllablesOpenDone: [],
+    syllablesClosedDone: [],
+    syllableQuizCount: 0,
+    sylBuildCount: 0,
+    walkedDigraphs: [],
+    digraphGroupsDone: [],
+    digraphQuizCount: 0,
+    digFillCount: 0,
+    sentencesSolved: [],
+    senWordsSolved: []
+  };
+}
+
+function normalizeLangProgress(raw) {
+  const base = createEmptyLangProgress();
+  if (!raw || typeof raw !== 'object') return base;
+  const arr = (k) => (Array.isArray(raw[k]) ? [...new Set(raw[k].filter((x) => typeof x === 'string'))] : []);
+  const num = (k) => Math.max(0, Math.floor(Number(raw[k]) || 0));
+  return {
+    vowelsTapped: arr('vowelsTapped'),
+    vowelPairsTapped: arr('vowelPairsTapped'),
+    vowelQuizCount: num('vowelQuizCount'),
+    vowelWordCount: num('vowelWordCount'),
+    onomatTapped: arr('onomatTapped'),
+    onomatQuizCount: num('onomatQuizCount'),
+    onomatReadCount: num('onomatReadCount'),
+    walkedSyllables: arr('walkedSyllables'),
+    syllablesOpenDone: arr('syllablesOpenDone'),
+    syllablesClosedDone: arr('syllablesClosedDone'),
+    syllableQuizCount: num('syllableQuizCount'),
+    sylBuildCount: num('sylBuildCount'),
+    walkedDigraphs: arr('walkedDigraphs'),
+    digraphGroupsDone: arr('digraphGroupsDone'),
+    digraphQuizCount: num('digraphQuizCount'),
+    digFillCount: num('digFillCount'),
+    sentencesSolved: arr('sentencesSolved'),
+    senWordsSolved: arr('senWordsSolved')
+  };
+}
+
 export class KochamCzytacGame {
   constructor(options = {}) {
     this.container = options.container;
@@ -541,6 +607,7 @@ export class KochamCzytacGame {
     this.nextTimer = null;
     this.nextTimer2 = null;
     this.speakTimer = null;
+    this.progressStore = {};
 
     // Глава 1: Гласные — мини-викторина (6 вариантов) + буква в начале слова
     this.vowelQuizTarget = null;
@@ -571,9 +638,6 @@ export class KochamCzytacGame {
 
     // Глава 3: Слоги — шаги по открытым и закрытым слогам + угадай + конструктор слова
     this.selectedConsonantIdx = 0;
-    this.walkedSyllables = new Set();
-    this.syllablesRewardedGroups = new Set();
-    this.syllablesRewardedClosed = new Set();
     this.syllableQuizTarget = null;
     this.syllableQuizOptions = [];
     this.syllableQuizAnswered = false;
@@ -588,8 +652,6 @@ export class KochamCzytacGame {
 
     // Глава 4: Двузнаки / Слияния — прохождение + угадай слово + вставь слог
     this.selectedDigraphIdx = 0;
-    this.walkedDigraphSyllables = new Set();
-    this.digraphRewardedGroups = new Set();
     this.digraphQuizTarget = null;
     this.digraphQuizOptions = [];
     this.digraphQuizAnswered = false;
@@ -615,6 +677,8 @@ export class KochamCzytacGame {
     this.senWordAnswered = false;
     this.usedSenWords = new Set();
     this.senWordStreak = 0;
+
+    this.loadProgress();
   }
 
   stop() {
@@ -645,10 +709,79 @@ export class KochamCzytacGame {
     }, delay);
   }
 
+  loadProgress(playerId = getActivePlayerId()) {
+    const store = {};
+    let parsed = null;
+    try {
+      const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(getWorkbooksStorageKey(playerId)) : null;
+      if (raw) parsed = JSON.parse(raw);
+    } catch (_) {}
+    for (const lng of WORKBOOK_LANGS) {
+      store[lng] = normalizeLangProgress(parsed && typeof parsed === 'object' ? parsed[lng] : null);
+    }
+    this.progressStore = store;
+    this._hydrateLangProgress(this.lang);
+  }
+
+  _hydrateLangProgress(lang = this.lang) {
+    const lp = this.progressStore[lang] || createEmptyLangProgress();
+    this.vowelsTapped = new Set(lp.vowelsTapped);
+    this.vowelPairsTapped = new Set(lp.vowelPairsTapped);
+    this.vowelQuizCount = lp.vowelQuizCount || 0;
+    this.vowelWordCount = lp.vowelWordCount || 0;
+    this.onomatTapped = new Set(lp.onomatTapped);
+    this.onomatQuizCount = lp.onomatQuizCount || 0;
+    this.onomatReadCount = lp.onomatReadCount || 0;
+    this.walkedSyllables = new Set(lp.walkedSyllables);
+    this.syllablesRewardedGroups = new Set(lp.syllablesOpenDone);
+    this.syllablesRewardedClosed = new Set(lp.syllablesClosedDone);
+    this.syllableQuizCount = lp.syllableQuizCount || 0;
+    this.sylBuildCount = lp.sylBuildCount || 0;
+    this.walkedDigraphSyllables = new Set(lp.walkedDigraphs);
+    this.digraphRewardedGroups = new Set(lp.digraphGroupsDone);
+    this.digraphQuizCount = lp.digraphQuizCount || 0;
+    this.digFillCount = lp.digFillCount || 0;
+    this.sentencesSolved = new Set(lp.sentencesSolved);
+    this.senWordsSolved = new Set(lp.senWordsSolved);
+  }
+
+  saveProgress(playerId = getActivePlayerId()) {
+    if (!this.progressStore || typeof this.progressStore !== 'object') {
+      this.progressStore = {};
+    }
+    this.progressStore[this.lang] = {
+      vowelsTapped: [...this.vowelsTapped],
+      vowelPairsTapped: [...this.vowelPairsTapped],
+      vowelQuizCount: this.vowelQuizCount || 0,
+      vowelWordCount: this.vowelWordCount || 0,
+      onomatTapped: [...this.onomatTapped],
+      onomatQuizCount: this.onomatQuizCount || 0,
+      onomatReadCount: this.onomatReadCount || 0,
+      walkedSyllables: [...this.walkedSyllables],
+      syllablesOpenDone: [...this.syllablesRewardedGroups],
+      syllablesClosedDone: [...this.syllablesRewardedClosed],
+      syllableQuizCount: this.syllableQuizCount || 0,
+      sylBuildCount: this.sylBuildCount || 0,
+      walkedDigraphs: [...this.walkedDigraphSyllables],
+      digraphGroupsDone: [...this.digraphRewardedGroups],
+      digraphQuizCount: this.digraphQuizCount || 0,
+      digFillCount: this.digFillCount || 0,
+      sentencesSolved: [...this.sentencesSolved],
+      senWordsSolved: [...this.senWordsSolved]
+    };
+    try {
+      localStorage.setItem(getWorkbooksStorageKey(playerId), JSON.stringify(this.progressStore));
+      if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+        window.dispatchEvent(new CustomEvent('slovo-local-progress'));
+      }
+    } catch (_) {}
+  }
+
   setLanguage(lang) {
     if (this.lang !== lang) {
       this.lang = lang;
       this.resetProgressForLang();
+      this.loadProgress();
     }
     this.start();
   }
@@ -656,11 +789,6 @@ export class KochamCzytacGame {
   resetProgressForLang() {
     this.selectedConsonantIdx = 0;
     this.selectedDigraphIdx = 0;
-    this.walkedSyllables.clear();
-    this.syllablesRewardedGroups.clear();
-    this.syllablesRewardedClosed.clear();
-    this.walkedDigraphSyllables.clear();
-    this.digraphRewardedGroups.clear();
 
     this.usedVowels.clear();
     this.usedVowelWords.clear();
@@ -696,6 +824,7 @@ export class KochamCzytacGame {
 
   start() {
     this.stop();
+    this.loadProgress();
     this.ensureChapterData();
     this.render();
   }
@@ -1009,20 +1138,168 @@ export class KochamCzytacGame {
     ]);
   }
 
+  getChapterProgress(chapterId, langData = WORKBOOKS_DATA[this.lang]) {
+    if (!langData) return { done: 0, total: 1, completed: false };
+    if (chapterId === 'vowels') {
+      const vData = langData.vowels;
+      const checks = [
+        this.vowelsTapped.size >= vData.singles.length,
+        this.vowelPairsTapped.size >= vData.pairs.length,
+        this.vowelQuizCount >= 5,
+        this.vowelWordCount >= 5
+      ];
+      const done = checks.filter(Boolean).length;
+      return { done, total: 4, completed: done === 4 };
+    }
+    if (chapterId === 'onomatopoeia') {
+      const oData = langData.onomatopoeia;
+      const checks = [
+        this.onomatTapped.size >= oData.items.length,
+        this.onomatQuizCount >= 5,
+        this.onomatReadCount >= 5
+      ];
+      const done = checks.filter(Boolean).length;
+      return { done, total: 3, completed: done === 3 };
+    }
+    if (chapterId === 'syllables') {
+      const groups = langData.syllables.groups;
+      const groupsDone = groups.filter((g) => {
+        const k = `${this.lang}_${g.c}`;
+        return this.syllablesRewardedGroups.has(k) && this.syllablesRewardedClosed.has(k);
+      }).length;
+      const done = groupsDone + (this.syllableQuizCount >= 5 ? 1 : 0) + (this.sylBuildCount >= 4 ? 1 : 0);
+      const total = groups.length + 2;
+      return { done, total, completed: done >= total };
+    }
+    if (chapterId === 'digraphs') {
+      const groups = langData.digraphs.groups;
+      const groupsDone = groups.filter((g) => this.digraphRewardedGroups.has(`${this.lang}_dig_${g.id}`)).length;
+      const done = groupsDone + (this.digraphQuizCount >= 5 ? 1 : 0) + (this.digFillCount >= 5 ? 1 : 0);
+      const total = groups.length + 2;
+      return { done, total, completed: done >= total };
+    }
+    if (chapterId === 'sentences') {
+      const done = (this.sentencesSolved.size >= 5 ? 1 : 0) + (this.senWordsSolved.size >= 5 ? 1 : 0);
+      return { done, total: 2, completed: done === 2 };
+    }
+    return { done: 0, total: 1, completed: false };
+  }
+
+  getOverallProgress(langData = WORKBOOKS_DATA[this.lang]) {
+    const chapters = langData ? langData.chapters : [];
+    let doneChapters = 0;
+    let totalDoneTasks = 0;
+    let totalTasks = 0;
+    for (const ch of chapters) {
+      const p = this.getChapterProgress(ch.id, langData);
+      if (p.completed) doneChapters += 1;
+      totalDoneTasks += p.done;
+      totalTasks += p.total;
+    }
+    const pct = totalTasks > 0 ? Math.round((totalDoneTasks / totalTasks) * 100) : 0;
+    return { doneChapters, totalChapters: chapters.length, pct };
+  }
+
+  getOverallLabelText(overall) {
+    if (this.lang === 'ru') return `📚 Пройдено тетрадей: ${overall.doneChapters} / ${overall.totalChapters}`;
+    if (this.lang === 'pl') return `📚 Ukończone zeszyty: ${overall.doneChapters} / ${overall.totalChapters}`;
+    return `📚 Completed workbooks: ${overall.doneChapters} / ${overall.totalChapters}`;
+  }
+
+  refreshProgressHeaderUI() {
+    if (!this.container) return;
+    const langData = WORKBOOKS_DATA[this.lang];
+    const overall = this.getOverallProgress(langData);
+    const labelEl = this.container.querySelector('#kc-overall-label');
+    if (labelEl) labelEl.textContent = this.getOverallLabelText(overall);
+    const pctEl = this.container.querySelector('#kc-overall-pct');
+    if (pctEl) pctEl.textContent = `${overall.pct}%`;
+    const fillEl = this.container.querySelector('#kc-overall-fill');
+    if (fillEl) fillEl.style.width = `${overall.pct}%`;
+
+    langData.chapters.forEach((ch) => {
+      const cp = this.getChapterProgress(ch.id, langData);
+      const tabBtn = this.container.querySelector(`.kc-chapter-btn[data-chapter="${ch.id}"]`);
+      if (!tabBtn) return;
+      tabBtn.classList.toggle('done', cp.completed);
+      const progEl = tabBtn.querySelector('.kc-ch-prog');
+      if (progEl) progEl.textContent = cp.completed ? '✅' : `${cp.done}/${cp.total}`;
+    });
+  }
+
+  _updateGoalBadgeEl(selector, count, goal = 5) {
+    const el = selector ? this.container.querySelector(selector) : null;
+    if (!el) return;
+    const safeCount = Math.min(goal, Math.max(0, count || 0));
+    const done = safeCount >= goal;
+    el.classList.toggle('done', done);
+    el.textContent = done ? `✅ ${safeCount}/${goal}` : `🎯 ${safeCount}/${goal}`;
+  }
+
+  _markQuizGoalHit(countProp, goal, badgeSelector) {
+    this[countProp] = (this[countProp] || 0) + 1;
+    this._updateGoalBadgeEl(badgeSelector, this[countProp], goal);
+    this.saveProgress();
+    this.refreshProgressHeaderUI();
+  }
+
+  _markCardTapped(btn, setObj, key, total, progSelector) {
+    if (!key) return;
+    const wasDone = setObj.size >= total;
+    const isNew = !setObj.has(key);
+    if (isNew) {
+      setObj.add(key);
+    }
+    btn.classList.add('walked');
+    const markEl = btn.querySelector('.kc-tap-mark');
+    if (markEl) markEl.textContent = '✓';
+
+    this._updateGoalBadgeEl(progSelector, setObj.size, total);
+    if (setObj.size >= total) {
+      const card = btn.closest('.kc-card');
+      if (card) card.classList.add('kc-card-done');
+    }
+
+    if (isNew) {
+      if (!wasDone && setObj.size >= total) {
+        sound.playSuccess();
+        this.onStarEarned(1);
+        this.onWinEffect();
+      }
+      this.saveProgress();
+      this.refreshProgressHeaderUI();
+    }
+  }
+
   // ---------- РЕНДЕР ----------
   render() {
     if (!this.container) return;
     const langData = WORKBOOKS_DATA[this.lang];
+    const overall = this.getOverallProgress(langData);
 
     this.container.innerHTML = `
       <div class="kc-wrapper">
+        <div class="kc-overall-bar">
+          <div class="kc-overall-top">
+            <span class="kc-overall-label" id="kc-overall-label">${this.getOverallLabelText(overall)}</span>
+            <span class="kc-overall-pct" id="kc-overall-pct">${overall.pct}%</span>
+          </div>
+          <div class="kc-overall-track">
+            <div class="kc-overall-fill" id="kc-overall-fill" style="width: ${overall.pct}%"></div>
+          </div>
+        </div>
+
         <div class="kc-chapters-nav">
-          ${langData.chapters.map(ch => `
-            <button class="kc-chapter-btn ${this.activeChapter === ch.id ? 'active' : ''}" data-chapter="${ch.id}">
-              <span class="kc-ch-badge">${ch.badge}</span>
-              <span class="kc-ch-title">${ch.icon} ${ch.title}</span>
-            </button>
-          `).join('')}
+          ${langData.chapters.map(ch => {
+            const cp = this.getChapterProgress(ch.id, langData);
+            return `
+              <button class="kc-chapter-btn ${this.activeChapter === ch.id ? 'active' : ''} ${cp.completed ? 'done' : ''}" data-chapter="${ch.id}">
+                <span class="kc-ch-badge">${ch.badge}</span>
+                <span class="kc-ch-title">${ch.icon} ${ch.title}</span>
+                <span class="kc-ch-prog">${cp.completed ? '✅' : `${cp.done}/${cp.total}`}</span>
+              </button>
+            `;
+          }).join('')}
         </div>
 
         <div class="kc-stage-body" id="kc-stage-body">
@@ -1066,6 +1343,12 @@ export class KochamCzytacGame {
     return `<span class="kc-streak-badge" title="Серия без подсказок">🔥 ${val}/${goal}</span>`;
   }
 
+  _renderGoalBadge(count, goal = 5, id = '') {
+    const safeCount = Math.min(goal, Math.max(0, count || 0));
+    const done = safeCount >= goal;
+    return `<span class="kc-goal-badge ${done ? 'done' : ''}" ${id ? `id="${id}"` : ''}>${done ? `✅ ${safeCount}/${goal}` : `🎯 ${safeCount}/${goal}`}</span>`;
+  }
+
   _maskVowelWordHTML(item) {
     if (!item) return '';
     const idx = typeof item.maskedIndex === 'number' ? item.maskedIndex : 0;
@@ -1086,33 +1369,51 @@ export class KochamCzytacGame {
     const listenWordLabel = isRu ? 'Послушать слово' : (isPl ? 'Posłuchaj słowa' : 'Listen to word');
     const newSoundLabel = isRu ? 'Новый' : (isPl ? 'Nowy' : 'New');
     const vwTarget = this.vowelWordTarget;
+    const singlesDone = this.vowelsTapped.size;
+    const singlesTotal = vData.singles.length;
+    const pairsDone = this.vowelPairsTapped.size;
+    const pairsTotal = vData.pairs.length;
 
     return `
       <div class="kc-intro-banner">${vData.intro}</div>
 
-      <div class="kc-card">
-        <div class="kc-sec-title">${singlesTitle}</div>
+      <div class="kc-card ${singlesDone >= singlesTotal ? 'kc-card-done' : ''}">
+        <div class="kc-sec-title">
+          <span>${singlesTitle}</span>
+          <span class="kc-goal-badge ${singlesDone >= singlesTotal ? 'done' : ''}" id="kc-vowels-singles-prog">${singlesDone >= singlesTotal ? `✅ ${singlesTotal}/${singlesTotal}` : `${Math.min(singlesDone, singlesTotal)}/${singlesTotal}`}</span>
+        </div>
         <div class="kc-vowel-grid">
-          ${vData.singles.map(v => `
-            <button class="kc-vowel-btn" data-spoken="${v.spoken}">
-              <span class="kc-vowel-letter">${v.letter}</span>
-              <span class="kc-vowel-emoji">${v.emoji}</span>
-              <span class="kc-vowel-cue">${v.cue}</span>
-            </button>
-          `).join('')}
+          ${vData.singles.map(v => {
+            const walked = this.vowelsTapped.has(v.letter);
+            return `
+              <button class="kc-vowel-btn ${walked ? 'walked' : ''}" data-letter="${v.letter}" data-spoken="${v.spoken}">
+                <span class="kc-tap-mark">${walked ? '✓' : ''}</span>
+                <span class="kc-vowel-letter">${v.letter}</span>
+                <span class="kc-vowel-emoji">${v.emoji}</span>
+                <span class="kc-vowel-cue">${v.cue}</span>
+              </button>
+            `;
+          }).join('')}
         </div>
       </div>
 
-      <div class="kc-card">
-        <div class="kc-sec-title">${pairsTitle}</div>
+      <div class="kc-card ${pairsDone >= pairsTotal ? 'kc-card-done' : ''}">
+        <div class="kc-sec-title">
+          <span>${pairsTitle}</span>
+          <span class="kc-goal-badge ${pairsDone >= pairsTotal ? 'done' : ''}" id="kc-vowels-pairs-prog">${pairsDone >= pairsTotal ? `✅ ${pairsTotal}/${pairsTotal}` : `${Math.min(pairsDone, pairsTotal)}/${pairsTotal}`}</span>
+        </div>
         <div class="kc-pairs-grid">
-          ${vData.pairs.map(p => `
-            <button class="kc-pair-btn" data-spoken="${p.spoken}">
-              <span class="kc-pair-scene">${p.scene}</span>
-              <span class="kc-pair-text">${p.text}</span>
-              <span class="kc-pair-cap">${p.caption}</span>
-            </button>
-          `).join('')}
+          ${vData.pairs.map(p => {
+            const walked = this.vowelPairsTapped.has(p.text);
+            return `
+              <button class="kc-pair-btn ${walked ? 'walked' : ''}" data-pair="${p.text}" data-spoken="${p.spoken}">
+                <span class="kc-tap-mark">${walked ? '✓' : ''}</span>
+                <span class="kc-pair-scene">${p.scene}</span>
+                <span class="kc-pair-text">${p.text}</span>
+                <span class="kc-pair-cap">${p.caption}</span>
+              </button>
+            `;
+          }).join('')}
         </div>
       </div>
 
@@ -1120,6 +1421,7 @@ export class KochamCzytacGame {
         <div class="kc-quiz-top">
           <div class="kc-quiz-title-wrap">
             <span class="kc-sec-title" style="margin:0">${quizTitle}</span>
+            ${this._renderGoalBadge(this.vowelQuizCount, 5, 'kc-vowel-goal')}
             ${this._renderStreakBadge('vowelStreak', 5)}
           </div>
           <div class="kc-quiz-actions">
@@ -1139,6 +1441,7 @@ export class KochamCzytacGame {
           <div class="kc-quiz-top">
             <div class="kc-quiz-title-wrap">
               <span class="kc-sec-title" style="margin:0">${wordGameTitle}</span>
+              ${this._renderGoalBadge(this.vowelWordCount, 5, 'kc-vw-goal')}
               ${this._renderStreakBadge('vowelWordStreak', 5)}
             </div>
             <div class="kc-quiz-actions">
@@ -1169,6 +1472,9 @@ export class KochamCzytacGame {
     const readBubblePrompt = isRu ? 'Игра 2: Посмотри на героя и прочитай его облачко!' : (isPl ? 'Gra 2: Spójrz na bohatera i wybierz właściwy dymek!' : 'Game 2: Look at the character & read their speech bubble!');
     const hintBtnLabel = isRu ? 'Подсказка' : (isPl ? 'Podpowiedź' : 'Hint');
     const newLabel = isRu ? 'Другой' : (isPl ? 'Inny' : 'New');
+    const onomatDone = this.onomatTapped.size;
+    const onomatTotal = oData.items.length;
+    const learnHeadTitle = isRu ? 'Нажми и прочитай все карточки:' : (isPl ? 'Kliknij i przeczytaj wszystkie karty:' : 'Tap & read all cards:');
 
     return `
       <div class="kc-intro-banner">${oData.intro}</div>
@@ -1179,20 +1485,31 @@ export class KochamCzytacGame {
       </div>
 
       ${this.onomatSubMode === 'learn' ? `
-        <div class="kc-onomat-grid">
-          ${oData.items.map(it => `
-            <button class="kc-onomat-card" data-spoken="${it.spoken}">
-              <span class="kc-onomat-bubble">${it.soundText}</span>
-              <span class="kc-onomat-emoji">${it.emoji}</span>
-              <span class="kc-onomat-actor">${it.actor}</span>
-            </button>
-          `).join('')}
+        <div class="kc-card ${onomatDone >= onomatTotal ? 'kc-card-done' : ''}">
+          <div class="kc-sec-title">
+            <span>${learnHeadTitle}</span>
+            <span class="kc-goal-badge ${onomatDone >= onomatTotal ? 'done' : ''}" id="kc-onomat-learn-prog">${onomatDone >= onomatTotal ? `✅ ${onomatTotal}/${onomatTotal}` : `${Math.min(onomatDone, onomatTotal)}/${onomatTotal}`}</span>
+          </div>
+          <div class="kc-onomat-grid">
+            ${oData.items.map(it => {
+              const walked = this.onomatTapped.has(it.id);
+              return `
+                <button class="kc-onomat-card ${walked ? 'walked' : ''}" data-id="${it.id}" data-spoken="${it.spoken}">
+                  <span class="kc-tap-mark">${walked ? '✓' : ''}</span>
+                  <span class="kc-onomat-bubble">${it.soundText}</span>
+                  <span class="kc-onomat-emoji">${it.emoji}</span>
+                  <span class="kc-onomat-actor">${it.actor}</span>
+                </button>
+              `;
+            }).join('')}
+          </div>
         </div>
       ` : `
         <div class="kc-card kc-onomat-quiz-box">
           <div class="kc-quiz-top">
             <div class="kc-quiz-title-wrap">
               <span class="kc-sec-title" style="margin:0">${readPrompt}</span>
+              ${this._renderGoalBadge(this.onomatQuizCount, 5, 'kc-onomat-goal')}
               ${this._renderStreakBadge('onomatStreak', 5)}
             </div>
             <button class="kc-hint-audio-btn" id="kc-onomat-hint" title="${hintBtnLabel}">🔊 ${hintBtnLabel}</button>
@@ -1215,6 +1532,7 @@ export class KochamCzytacGame {
             <div class="kc-quiz-top">
               <div class="kc-quiz-title-wrap">
                 <span class="kc-sec-title" style="margin:0">${readBubblePrompt}</span>
+                ${this._renderGoalBadge(this.onomatReadCount, 5, 'kc-onomat-read-goal')}
                 ${this._renderStreakBadge('onomatReadStreak', 5)}
               </div>
               <div class="kc-quiz-actions">
@@ -1322,6 +1640,7 @@ export class KochamCzytacGame {
         <div class="kc-quiz-top">
           <div class="kc-quiz-title-wrap">
             <span class="kc-sec-title" style="margin:0">${quizTitle}</span>
+            ${this._renderGoalBadge(this.syllableQuizCount, 5, 'kc-syl-goal')}
             ${this._renderStreakBadge('syllableStreak', 5)}
           </div>
           <div class="kc-quiz-actions">
@@ -1341,6 +1660,7 @@ export class KochamCzytacGame {
           <div class="kc-quiz-top">
             <div class="kc-quiz-title-wrap">
               <span class="kc-sec-title" style="margin:0">${buildTitle}</span>
+              ${this._renderGoalBadge(this.sylBuildCount, 4, 'kc-syl-build-goal')}
               ${this._renderStreakBadge('sylBuildStreak', 4)}
             </div>
             <div class="kc-quiz-actions">
@@ -1427,6 +1747,7 @@ export class KochamCzytacGame {
         <div class="kc-quiz-top">
           <div class="kc-quiz-title-wrap">
             <span class="kc-sec-title" style="margin:0">${quizTitle}</span>
+            ${this._renderGoalBadge(this.digraphQuizCount, 5, 'kc-dig-goal')}
             ${this._renderStreakBadge('digraphStreak', 5)}
           </div>
           <div class="kc-quiz-actions">
@@ -1449,6 +1770,7 @@ export class KochamCzytacGame {
           <div class="kc-quiz-top">
             <div class="kc-quiz-title-wrap">
               <span class="kc-sec-title" style="margin:0">${fillTitle}</span>
+              ${this._renderGoalBadge(this.digFillCount, 5, 'kc-df-goal')}
               ${this._renderStreakBadge('digFillStreak', 5)}
             </div>
             <div class="kc-quiz-actions">
@@ -1492,6 +1814,7 @@ export class KochamCzytacGame {
         <div class="kc-quiz-top">
           <div class="kc-quiz-title-wrap">
             <span class="kc-sec-title" style="margin:0">${game1Title}</span>
+            ${this._renderGoalBadge(this.sentencesSolved.size, 5, 'kc-sen-goal')}
             ${this._renderStreakBadge('sentenceStreak', 5)}
           </div>
           <button class="kc-hint-audio-btn" id="kc-sen-hint">🔊 ${hintLabel}</button>
@@ -1518,6 +1841,7 @@ export class KochamCzytacGame {
           <div class="kc-quiz-top">
             <div class="kc-quiz-title-wrap">
               <span class="kc-sec-title" style="margin:0">${game2Title}</span>
+              ${this._renderGoalBadge(this.senWordsSolved.size, 5, 'kc-sw-goal')}
               ${this._renderStreakBadge('senWordStreak', 5)}
             </div>
             <button class="kc-hint-audio-btn" id="kc-sw-hint">🔊 ${hintLabel}</button>
@@ -1569,10 +1893,20 @@ export class KochamCzytacGame {
   }
 
   attachVowelEvents() {
-    this.container.querySelectorAll('.kc-vowel-btn, .kc-pair-btn').forEach(btn => {
+    const vData = WORKBOOKS_DATA[this.lang].vowels;
+    this.container.querySelectorAll('.kc-vowel-btn').forEach(btn => {
       btn.addEventListener('click', () => {
         sound.playLetterClick();
         sound.speakWord(btn.dataset.spoken, this.lang);
+        this._markCardTapped(btn, this.vowelsTapped, btn.dataset.letter, vData.singles.length, '#kc-vowels-singles-prog');
+      });
+    });
+
+    this.container.querySelectorAll('.kc-pair-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        sound.playLetterClick();
+        sound.speakWord(btn.dataset.spoken, this.lang);
+        this._markCardTapped(btn, this.vowelPairsTapped, btn.dataset.pair, vData.pairs.length, '#kc-vowels-pairs-prog');
       });
     });
 
@@ -1606,6 +1940,7 @@ export class KochamCzytacGame {
           const bonus = this._bumpStreak('vowelStreak', 5);
           this.onStarEarned(1 + bonus);
           this.onWinEffect();
+          this._markQuizGoalHit('vowelQuizCount', 5, '#kc-vowel-goal');
           if (this.nextTimer) clearTimeout(this.nextTimer);
           this.nextTimer = setTimeout(() => {
             this.nextTimer = null;
@@ -1657,6 +1992,7 @@ export class KochamCzytacGame {
           const bonus = this._bumpStreak('vowelWordStreak', 5);
           this.onStarEarned(1 + bonus);
           this.onWinEffect();
+          this._markQuizGoalHit('vowelWordCount', 5, '#kc-vw-goal');
           if (this.nextTimer2) clearTimeout(this.nextTimer2);
           this.nextTimer2 = setTimeout(() => {
             this.nextTimer2 = null;
@@ -1697,10 +2033,12 @@ export class KochamCzytacGame {
     }
 
     if (this.onomatSubMode === 'learn') {
+      const totalItems = WORKBOOKS_DATA[this.lang].onomatopoeia.items.length;
       this.container.querySelectorAll('.kc-onomat-card').forEach(card => {
         card.addEventListener('click', () => {
           sound.playLetterClick();
           sound.speakWord(card.dataset.spoken, this.lang);
+          this._markCardTapped(card, this.onomatTapped, card.dataset.id, totalItems, '#kc-onomat-learn-prog');
         });
       });
     } else {
@@ -1723,6 +2061,7 @@ export class KochamCzytacGame {
             const bonus = this._bumpStreak('onomatStreak', 5);
             this.onStarEarned(1 + bonus);
             this.onWinEffect();
+            this._markQuizGoalHit('onomatQuizCount', 5, '#kc-onomat-goal');
             if (this.nextTimer) clearTimeout(this.nextTimer);
             this.nextTimer = setTimeout(() => {
               this.nextTimer = null;
@@ -1768,6 +2107,7 @@ export class KochamCzytacGame {
             const bonus = this._bumpStreak('onomatReadStreak', 5);
             this.onStarEarned(1 + bonus);
             this.onWinEffect();
+            this._markQuizGoalHit('onomatReadCount', 5, '#kc-onomat-read-goal');
             if (this.nextTimer2) clearTimeout(this.nextTimer2);
             this.nextTimer2 = setTimeout(() => {
               this.nextTimer2 = null;
@@ -1847,6 +2187,8 @@ export class KochamCzytacGame {
           const cardEl = stone.closest('.kc-card');
           if (cardEl) cardEl.classList.add('kc-card-done');
         }
+        this.saveProgress();
+        this.refreshProgressHeaderUI();
       });
     });
 
@@ -1887,6 +2229,7 @@ export class KochamCzytacGame {
           const bonus = this._bumpStreak('syllableStreak', 5);
           this.onStarEarned(1 + bonus);
           this.onWinEffect();
+          this._markQuizGoalHit('syllableQuizCount', 5, '#kc-syl-goal');
           if (this.nextTimer) clearTimeout(this.nextTimer);
           this.nextTimer = setTimeout(() => {
             this.nextTimer = null;
@@ -1950,6 +2293,7 @@ export class KochamCzytacGame {
             const bonus = this._bumpStreak('sylBuildStreak', 4);
             this.onStarEarned(2 + bonus);
             this.onWinEffect();
+            this._markQuizGoalHit('sylBuildCount', 4, '#kc-syl-build-goal');
             if (this.nextTimer2) clearTimeout(this.nextTimer2);
             this.nextTimer2 = setTimeout(() => {
               this.nextTimer2 = null;
@@ -2015,6 +2359,8 @@ export class KochamCzytacGame {
             }
           }
         }
+        this.saveProgress();
+        this.refreshProgressHeaderUI();
       });
     });
 
@@ -2055,6 +2401,7 @@ export class KochamCzytacGame {
           const bonus = this._bumpStreak('digraphStreak', 5);
           this.onStarEarned(1 + bonus);
           this.onWinEffect();
+          this._markQuizGoalHit('digraphQuizCount', 5, '#kc-dig-goal');
           if (this.nextTimer) clearTimeout(this.nextTimer);
           this.nextTimer = setTimeout(() => {
             this.nextTimer = null;
@@ -2107,6 +2454,7 @@ export class KochamCzytacGame {
           const bonus = this._bumpStreak('digFillStreak', 5);
           this.onStarEarned(1 + bonus);
           this.onWinEffect();
+          this._markQuizGoalHit('digFillCount', 5, '#kc-df-goal');
           if (this.nextTimer2) clearTimeout(this.nextTimer2);
           this.nextTimer2 = setTimeout(() => {
             this.nextTimer2 = null;
@@ -2164,6 +2512,12 @@ export class KochamCzytacGame {
           }
           this.onStarEarned(2 + bonus);
           this.onWinEffect();
+          if (this.sentenceItem && this.sentenceItem.id) {
+            this.sentencesSolved.add(this.sentenceItem.id);
+          }
+          this._updateGoalBadgeEl('#kc-sen-goal', this.sentencesSolved.size, 5);
+          this.saveProgress();
+          this.refreshProgressHeaderUI();
           if (this.nextTimer) clearTimeout(this.nextTimer);
           this.nextTimer = setTimeout(() => {
             this.nextTimer = null;
@@ -2225,6 +2579,12 @@ export class KochamCzytacGame {
           }
           this.onStarEarned(2 + bonus);
           this.onWinEffect();
+          if (this.senWordItem && this.senWordItem.id) {
+            this.senWordsSolved.add(this.senWordItem.id);
+          }
+          this._updateGoalBadgeEl('#kc-sw-goal', this.senWordsSolved.size, 5);
+          this.saveProgress();
+          this.refreshProgressHeaderUI();
           if (this.nextTimer2) clearTimeout(this.nextTimer2);
           this.nextTimer2 = setTimeout(() => {
             this.nextTimer2 = null;

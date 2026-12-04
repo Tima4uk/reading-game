@@ -1,7 +1,7 @@
 // Переиспользуемый модуль «Прописи» (Canvas Letter Tracer)
 // Позволяет обводить букву пальцем или мышкой по пунктирному контуру с проверкой заполнения
 
-import { sound } from './audio.js?v=35';
+import { sound } from './audio.js?v=39';
 
 export const TRACER_COLORS = [
   { hex: '#f43f5e', names: { ru: 'Розовый мелок', pl: 'Różowa kredka', en: 'Pink crayon' } },
@@ -87,13 +87,18 @@ export function getLetterRenderSpec(letterCase = 'upper', letterStyle = 'print',
   }
 
   const isPl = lang === 'pl';
+  const isEn = lang === 'en';
+  const fontFamily = isPl
+    ? '"Playwrite PL", cursive'
+    : (isEn ? '"Playwrite US Trad", cursive' : '"Miama Nueva", cursive');
+
   if (!isLower) {
     return {
       fontWeight: '400',
-      fontFamily: isPl ? '"Playwrite PL", "Marck Script", cursive' : '"Marck Script", cursive',
-      baseFontSize: isPl ? 66 : 88,
-      baselineY: isPl ? 84 : 88,
-      maskExtraStroke: 3.5,
+      fontFamily,
+      baseFontSize: (isPl || isEn) ? 66 : 96,
+      baselineY: (isPl || isEn) ? 84 : 86,
+      maskExtraStroke: (isPl || isEn) ? 3.5 : 4.6,
       visibleBrush: 9.5,
       paintMaskWidth: 10.5,
       checkpointSpacing: 8
@@ -102,10 +107,10 @@ export function getLetterRenderSpec(letterCase = 'upper', letterStyle = 'print',
 
   return {
     fontWeight: '400',
-    fontFamily: isPl ? '"Playwrite PL", "Marck Script", cursive' : '"Marck Script", cursive',
-    baseFontSize: isPl ? 70 : 92,
-    baselineY: isPl ? 82 : 84,
-    maskExtraStroke: 3.5,
+    fontFamily,
+    baseFontSize: (isPl || isEn) ? 70 : 106,
+    baselineY: 82,
+    maskExtraStroke: (isPl || isEn) ? 3.5 : 4.6,
     visibleBrush: 9.5,
     paintMaskWidth: 10.5,
     checkpointSpacing: 8

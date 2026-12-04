@@ -1,8 +1,8 @@
 // Модуль «Первая книга для чтения после букваря» (7 историй с комиксами, мини-квестами, эмоциями и логикой)
 // Поддерживает RU / PL / EN и переключатель «По слогам / Обычный текст».
 
-import { shuffleArray } from './data.js?v=35';
-import { sound } from './audio.js?v=35';
+import { shuffleArray } from './data.js?v=39';
+import { sound } from './audio.js?v=39';
 
 const UI_TEXTS = {
   ru: {
@@ -1389,6 +1389,11 @@ function getCompletedStorageKey(playerId = getActivePlayerId()) {
   return `ap_completed_stories_v1_${pid}`;
 }
 
+function getStoryStepsStorageKey(playerId = getActivePlayerId()) {
+  const pid = playerId === 'player2' ? 'player2' : 'player1';
+  return `ap_story_steps_v1_${pid}`;
+}
+
 export class AfterPrimerGame {
   constructor(options = {}) {
     this.container = options.container;
@@ -1401,6 +1406,7 @@ export class AfterPrimerGame {
     this.syllableMode = true; // true = По слогам | false = Обычный текст
 
     this.completedStories = this.loadCompleted();
+    this.storySteps = this.loadStorySteps();
     this.progress = this.createFreshProgress();
 
     this.advanceTimer = null;
@@ -1422,8 +1428,65 @@ export class AfterPrimerGame {
   saveCompleted(playerId = getActivePlayerId()) {
     try {
       localStorage.setItem(getCompletedStorageKey(playerId), JSON.stringify([...this.completedStories]));
+      if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+        window.dispatchEvent(new CustomEvent('slovo-local-progress'));
+      }
     } catch (e) {
       // Игнорируем ошибку записи
+    }
+  }
+
+  loadStorySteps(playerId = getActivePlayerId()) {
+    try {
+      const raw = localStorage.getItem(getStoryStepsStorageKey(playerId));
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          return parsed;
+        }
+      }
+    } catch (_) {}
+    return {};
+  }
+
+  saveStorySteps(playerId = getActivePlayerId()) {
+    try {
+      localStorage.setItem(getStoryStepsStorageKey(playerId), JSON.stringify(this.storySteps));
+      if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+        window.dispatchEvent(new CustomEvent('slovo-local-progress'));
+      }
+    } catch (_) {}
+  }
+
+  saveCurrentStorySteps() {
+    const stories = AFTER_PRIMER_STORIES[this.lang] || AFTER_PRIMER_STORIES.ru;
+    const story = stories[this.storyIdx] || stories[0];
+    if (!story) return;
+    const key = `${this.lang}:${story.id}`;
+    this.storySteps[key] = {
+      huntDone: Boolean(this.progress.huntDone),
+      questDone: Boolean(this.progress.questDone),
+      emotionDone: Boolean(this.progress.emotionDone),
+      factsDone: Boolean(this.progress.factsDone),
+      seqDone: Boolean(this.progress.seqDone)
+    };
+    this.saveStorySteps();
+  }
+
+  reloadFromStorage(playerId = getActivePlayerId()) {
+    this.completedStories = this.loadCompleted(playerId);
+    this.storySteps = this.loadStorySteps(playerId);
+    const stories = AFTER_PRIMER_STORIES[this.lang] || AFTER_PRIMER_STORIES.ru;
+    const story = stories[this.storyIdx] || stories[0];
+    if (story && this.progress) {
+      const key = `${this.lang}:${story.id}`;
+      const saved = this.storySteps[key] || {};
+      const fullDone = this.completedStories.has(key);
+      this.progress.huntDone = Boolean(this.progress.huntDone || fullDone || saved.huntDone);
+      this.progress.questDone = Boolean(this.progress.questDone || fullDone || saved.questDone);
+      this.progress.emotionDone = Boolean(this.progress.emotionDone || fullDone || saved.emotionDone);
+      this.progress.factsDone = Boolean(this.progress.factsDone || fullDone || saved.factsDone);
+      this.progress.seqDone = Boolean(this.progress.seqDone || fullDone || saved.seqDone);
     }
   }
 
@@ -1435,18 +1498,23 @@ export class AfterPrimerGame {
     const seqItems = story
       ? shuffleArray(story.sequence.map((text, idx) => ({ text, origIdx: idx })))
       : [];
+    const key = story ? `${this.lang}:${story.id}` : '';
+    const saved = (key && this.storySteps && this.storySteps[key]) ? this.storySteps[key] : {};
+    const fullDone = key ? this.completedStories.has(key) : false;
+    const factsDone = fullDone || Boolean(saved.factsDone);
+    const seqDone = fullDone || Boolean(saved.seqDone);
 
     return {
       ladderRead: new Set(),
       huntOptions,
-      huntDone: false,
-      questDone: false,
-      emotionDone: false,
-      factsAnswered: new Set(), // индексы правильно отвеченных фактов (0, 1)
-      factsDone: false,
+      huntDone: fullDone || Boolean(saved.huntDone),
+      questDone: fullDone || Boolean(saved.questDone),
+      emotionDone: fullDone || Boolean(saved.emotionDone),
+      factsAnswered: new Set(factsDone && story && story.scene3 ? story.scene3.facts.map((_, i) => i) : []),
+      factsDone,
       seqOptions: seqItems,
-      seqPlaced: [], // индексы правильного порядка [0, 1, 2]
-      seqDone: false
+      seqPlaced: seqDone && story ? story.sequence.map((_, i) => i) : [],
+      seqDone
     };
   }
 
@@ -1469,6 +1537,8 @@ export class AfterPrimerGame {
   start() {
     this.stop();
     this.completedStories = this.loadCompleted();
+    this.storySteps = this.loadStorySteps();
+    this.progress = this.createFreshProgress();
     if (!this.container) return;
     this.render();
   }
@@ -1551,14 +1621,23 @@ export class AfterPrimerGame {
         <!-- Выбор одной из 7 историй -->
         <div class="ap-stories-nav">
           ${stories.map((st, idx) => {
-            const stDone = this.completedStories.has(`${this.lang}:${st.id}`);
+            const stKey = `${this.lang}:${st.id}`;
+            const stDone = this.completedStories.has(stKey);
+            const savedSteps = this.storySteps[stKey] || {};
+            const activeFlags = idx === this.storyIdx ? this.progress : savedSteps;
+            const doneSteps = ['huntDone', 'questDone', 'emotionDone', 'factsDone', 'seqDone']
+              .filter(f => Boolean(activeFlags[f] || savedSteps[f]))
+              .length;
+            const metaText = stDone
+              ? `${st.num}/7 ✅`
+              : (doneSteps > 0 ? `${st.num}/7 · ${doneSteps}/5` : `${st.num}/7`);
             return `
               <button class="ap-story-pill ${idx === this.storyIdx ? 'active' : ''} ${stDone ? 'done' : ''}"
                       data-story="${idx}"
                       style="--ap-accent: ${st.color};">
                 <span class="ap-pill-emoji">${st.emoji}</span>
                 <span class="ap-pill-meta">
-                  <span class="ap-pill-num">${st.num}/7 ${stDone ? '✅' : ''}</span>
+                  <span class="ap-pill-num">${metaText}</span>
                   <span class="ap-pill-name">${this.escapeHTML(this.plainText(st.shortTitle))}</span>
                 </span>
               </button>
@@ -1969,6 +2048,7 @@ export class AfterPrimerGame {
         const fb = this.container.querySelector('#ap-step-feedback');
         if (origIdx === story.wordHuntIdx) {
           this.progress.huntDone = true;
+          this.saveCurrentStorySteps();
           sound.playSuccess();
           sound.speakWord(this.plainText(story.ladder[origIdx].syl), this.lang);
           this.onStarEarned(1);
@@ -1999,6 +2079,7 @@ export class AfterPrimerGame {
         const fb = this.container.querySelector('#ap-step-feedback');
         if (optIdx === story.scene1.correctOptIdx) {
           this.progress.questDone = true;
+          this.saveCurrentStorySteps();
           sound.playSuccess();
           this.onStarEarned(1);
           this.render();
@@ -2032,6 +2113,7 @@ export class AfterPrimerGame {
         const fb = this.container.querySelector('#ap-step-feedback');
         if (idx === story.scene2.correctEmotionIdx) {
           this.progress.emotionDone = true;
+          this.saveCurrentStorySteps();
           sound.playSuccess();
           this.onStarEarned(1);
           this.render();
@@ -2071,6 +2153,7 @@ export class AfterPrimerGame {
           sound.playSuccess();
           if (this.progress.factsAnswered.size >= story.scene3.facts.length && !this.progress.factsDone) {
             this.progress.factsDone = true;
+            this.saveCurrentStorySteps();
             this.onStarEarned(1);
           }
           this.render();
@@ -2110,6 +2193,7 @@ export class AfterPrimerGame {
           if (this.progress.seqPlaced.length >= story.sequence.length) {
             this.progress.seqDone = true;
             this.completedStories.add(`${this.lang}:${story.id}`);
+            this.saveCurrentStorySteps();
             this.saveCompleted();
             this.onStarEarned(2);
             this.onWinEffect();

@@ -1,11 +1,11 @@
 // Модуль «Буквы» (для 4–6 лет): Букварь, Прописи, Собери букву, Где буква?, Буквы-шалунишки
-import { shuffleArray } from './data.js?v=35';
-import { sound } from './audio.js?v=35';
-import { LetterPuzzleGame } from './letter-puzzle.js?v=35';
-import { getLetterLesson, BUKVAR_STAGES, getOrderedAlphabetData } from './letter-lessons.js?v=35';
-import { PHONICS_DIGRAPHS, getLetterPhonics, getDigraphPhonics } from './phonics.js?v=35';
-import { PracticeLabGame } from './practice-lab.js?v=35';
-import { LetterTracer } from './letter-tracer.js?v=35';
+import { shuffleArray } from './data.js?v=39';
+import { sound } from './audio.js?v=39';
+import { LetterPuzzleGame } from './letter-puzzle.js?v=39';
+import { getLetterLesson, BUKVAR_STAGES, getOrderedAlphabetData } from './letter-lessons.js?v=39';
+import { PHONICS_DIGRAPHS, getLetterPhonics, getDigraphPhonics } from './phonics.js?v=39';
+import { PracticeLabGame } from './practice-lab.js?v=39';
+import { LetterTracer } from './letter-tracer.js?v=39';
 
 export class AlphabetGame {
   constructor(options = {}) {

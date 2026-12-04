@@ -128,6 +128,9 @@ export class FamilySyncManager {
     }
 
     const completedStories = safeParseJSON(localStorage.getItem(`ap_completed_stories_v1_${pid}`), []);
+    const completedBlends = safeParseJSON(localStorage.getItem(`reading_game_${pid}_blends_v1`), []);
+    const workbooksProgress = safeParseJSON(localStorage.getItem(`reading_game_${pid}_workbooks_v1`), {});
+    const storySteps = safeParseJSON(localStorage.getItem(`ap_story_steps_v1_${pid}`), {});
     const blitzBest = parseInt(localStorage.getItem(`wt_blitz_best_${pid}`) || '0', 10) || 0;
     const tracerPrefs = safeParseJSON(localStorage.getItem(`reading_game_${pid}_tracer_prefs`), {
       letterCase: 'upper',
@@ -139,6 +142,9 @@ export class FamilySyncManager {
       tracedLetters,
       tracedVariants,
       completedStories: Array.isArray(completedStories) ? completedStories : [],
+      completedBlends: Array.isArray(completedBlends) ? completedBlends : [],
+      workbooksProgress: (workbooksProgress && typeof workbooksProgress === 'object' && !Array.isArray(workbooksProgress)) ? workbooksProgress : {},
+      storySteps: (storySteps && typeof storySteps === 'object' && !Array.isArray(storySteps)) ? storySteps : {},
       blitzBest,
       tracerPrefs
     };
@@ -171,6 +177,15 @@ export class FamilySyncManager {
 
     if (Array.isArray(prog.completedStories)) {
       localStorage.setItem(`ap_completed_stories_v1_${pid}`, JSON.stringify(prog.completedStories));
+    }
+    if (Array.isArray(prog.completedBlends)) {
+      localStorage.setItem(`reading_game_${pid}_blends_v1`, JSON.stringify(prog.completedBlends));
+    }
+    if (prog.workbooksProgress && typeof prog.workbooksProgress === 'object' && !Array.isArray(prog.workbooksProgress)) {
+      localStorage.setItem(`reading_game_${pid}_workbooks_v1`, JSON.stringify(prog.workbooksProgress));
+    }
+    if (prog.storySteps && typeof prog.storySteps === 'object' && !Array.isArray(prog.storySteps)) {
+      localStorage.setItem(`ap_story_steps_v1_${pid}`, JSON.stringify(prog.storySteps));
     }
     if (Number.isFinite(Number(prog.blitzBest))) {
       localStorage.setItem(`wt_blitz_best_${pid}`, String(Number(prog.blitzBest)));
