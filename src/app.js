@@ -6,7 +6,7 @@ import { WordTranslateGame } from './word-translate.js?v=35';
 import { sound } from './audio.js?v=35';
 import { PRAISE_PHRASES } from './data.js?v=35';
 import { StickersAlbum } from './stickers.js?v=35';
-import { FamilySyncManager } from './sync.js?v=36';
+import { FamilySyncManager } from './sync.js?v=37';
 
 class App {
   constructor() {
@@ -60,9 +60,16 @@ class App {
     if (!['letters', 'reading', 'words', 'translate'].includes(base.lastMode)) base.lastMode = fallback.lastMode;
     if (!['day', 'forest', 'cozy', 'space'].includes(base.theme)) base.theme = fallback.theme || 'day';
     base.stars = Number.isFinite(Number(base.stars)) ? Number(base.stars) : 0;
+    const isDefaultAvatar = fallback.id === 'player2'
+      ? (base.avatar === '👧' || base.avatar === '🦁')
+      : (base.avatar === '👦');
     const hasCustomProgress = base.stars > 0
       || base.stickers.length > 0
-      || (base.name !== 'Игрок 1' && base.name !== 'Игрок 2');
+      || (base.name !== 'Игрок 1' && base.name !== 'Игрок 2')
+      || !isDefaultAvatar
+      || base.lang !== 'ru'
+      || base.difficulty !== 'easy'
+      || base.theme !== 'day';
     const rawUpdated = Number(raw && raw.updatedAt);
     if (Number.isFinite(rawUpdated) && rawUpdated > 0) {
       base.updatedAt = Math.floor(rawUpdated);
@@ -462,7 +469,7 @@ class App {
       || location.hostname === '127.0.0.1';
     if (!isSecure) return;
     window.addEventListener('load', () => {
-      navigator.serviceWorker.register('./sw.js?v=36').catch(() => {});
+      navigator.serviceWorker.register('./sw.js?v=37').catch(() => {});
     });
   }
 
@@ -869,7 +876,7 @@ class App {
     this.currentMode = mode;
     if (this.profiles && this.profiles[this.activePlayerId]) {
       this.profiles[this.activePlayerId].lastMode = mode;
-      this.saveProfile(this.activePlayerId);
+      this.saveProfile(this.activePlayerId, { touchTimestamp: !silent });
     }
     if (!silent) {
       sound.playLetterClick();

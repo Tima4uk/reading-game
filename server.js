@@ -90,7 +90,7 @@ function sanitizeStringArray(arr, maxLen = 128, upperCase = false) {
 
 function sanitizeProfile(raw, id) {
   const defaultName = id === 'player2' ? 'Игрок 2' : 'Игрок 1';
-  const defaultAvatar = id === 'player2' ? '👧' : '👦';
+  const defaultAvatar = id === 'player2' ? '🦁' : '👦';
   const src = raw && typeof raw === 'object' ? raw : {};
 
   const name = typeof src.name === 'string' && src.name.trim()
@@ -125,10 +125,18 @@ function sanitizeProfile(raw, id) {
   };
 }
 
-function isUntouchedDefault(p) {
-  return (p.updatedAt || 0) === 0
-    && (p.stars || 0) === 0
-    && (!p.stickers || p.stickers.length === 0);
+function isEffectivelyEmpty(p, id) {
+  const defaultName = id === 'player2' ? 'Игрок 2' : 'Игрок 1';
+  const isDefaultAvatar = id === 'player2'
+    ? (p.avatar === '👧' || p.avatar === '🦁')
+    : (p.avatar === '👦');
+  return (p.stars || 0) === 0
+    && (!p.stickers || p.stickers.length === 0)
+    && p.name === defaultName
+    && isDefaultAvatar
+    && p.lang === 'ru'
+    && p.difficulty === 'easy'
+    && p.theme === 'day';
 }
 
 function mergeProfileWithWinner(existingRaw, incomingRaw, id) {
@@ -136,15 +144,17 @@ function mergeProfileWithWinner(existingRaw, incomingRaw, id) {
   const b = sanitizeProfile(incomingRaw, id);
   const mergedStickers = sanitizeStringArray([...a.stickers, ...b.stickers], 64);
 
-  const aUntouched = isUntouchedDefault(a);
-  const bUntouched = isUntouchedDefault(b);
+  const aEmpty = isEffectivelyEmpty(a, id)
+    || ((a.updatedAt || 0) === 0 && (a.stars || 0) === 0 && (!a.stickers || a.stickers.length === 0));
+  const bEmpty = isEffectivelyEmpty(b, id)
+    || ((b.updatedAt || 0) === 0 && (b.stars || 0) === 0 && (!b.stickers || b.stickers.length === 0));
 
   let winner;
   let incomingWon;
-  if (aUntouched && !bUntouched) {
+  if (aEmpty && !bEmpty) {
     winner = b;
     incomingWon = true;
-  } else if (bUntouched && !aUntouched) {
+  } else if (bEmpty && !aEmpty) {
     winner = a;
     incomingWon = false;
   } else if ((b.updatedAt || 0) >= (a.updatedAt || 0)) {
