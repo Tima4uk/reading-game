@@ -4,6 +4,15 @@ const FAMILY_CODE_KEY = 'reading_game_family_code';
 const LAST_SYNC_KEY = 'reading_game_last_sync_at';
 const LANGS = ['ru', 'pl', 'en'];
 const PLAYERS = ['player1', 'player2'];
+const REMOTE_API_ORIGIN = 'https://slovo-dom.duckdns.org';
+
+function resolveApiBase() {
+  if (typeof location === 'undefined') return '';
+  if (location.hostname.endsWith('.github.io')) {
+    return REMOTE_API_ORIGIN;
+  }
+  return '';
+}
 
 function safeParseJSON(raw, fallback) {
   try {
@@ -199,14 +208,23 @@ export class FamilySyncManager {
     }
   }
 
+  apiUrl(endpoint) {
+    return `${resolveApiBase()}${endpoint}`;
+  }
+
   async createFamily() {
     this.setStatus('syncing');
     try {
-      const res = await fetch('/api/family/create', {
+      const res = await fetch(this.apiUrl('/api/family/create'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ state: this.collectLocalState() })
       });
+      const contentType = res.headers.get('content-type') || '';
+      if (!contentType.includes('application/json')) {
+        this.setStatus('error', 'NO_BACKEND');
+        return { ok: false, reason: 'NO_BACKEND' };
+      }
       const data = await res.json();
       if (!res.ok || !data.ok || !data.code) {
         this.setStatus('error', data.error || 'SERVER_ERROR');
@@ -236,7 +254,7 @@ export class FamilySyncManager {
 
     this.setStatus('syncing');
     try {
-      const res = await fetch('/api/sync', {
+      const res = await fetch(this.apiUrl('/api/sync'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -245,6 +263,11 @@ export class FamilySyncManager {
           createIfMissing: false
         })
       });
+      const contentType = res.headers.get('content-type') || '';
+      if (!contentType.includes('application/json')) {
+        this.setStatus('error', 'NO_BACKEND');
+        return { ok: false, reason: 'NO_BACKEND' };
+      }
       const data = await res.json();
       if (!res.ok || !data.ok) {
         const reason = res.status === 404 ? 'NOT_FOUND' : (data.error || 'ERROR');
@@ -285,7 +308,7 @@ export class FamilySyncManager {
     this.setStatus('syncing');
     const run = (async () => {
       try {
-        const res = await fetch('/api/sync', {
+        const res = await fetch(this.apiUrl('/api/sync'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           keepalive,
@@ -295,6 +318,11 @@ export class FamilySyncManager {
             createIfMissing: true
           })
         });
+        const contentType = res.headers.get('content-type') || '';
+        if (!contentType.includes('application/json')) {
+          this.setStatus('error', 'NO_BACKEND');
+          return { ok: false, reason: 'NO_BACKEND' };
+        }
         const data = await res.json();
         if (!res.ok || !data.ok) {
           this.setStatus('error', data.error || 'ERROR');

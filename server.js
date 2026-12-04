@@ -261,10 +261,39 @@ function mergeFamilyState(existingRaw, incomingRaw) {
   };
 }
 
-function sendJson(res, statusCode, payload) {
+const EXTRA_CORS_ORIGINS = String(process.env.CORS_ORIGINS || '')
+  .split(',')
+  .map((s) => s.trim().toLowerCase())
+  .filter(Boolean);
+
+function isAllowedOrigin(origin) {
+  if (!origin || typeof origin !== 'string') return false;
+  const lower = origin.trim().toLowerCase();
+  if (lower === 'https://tima4uk.github.io' || lower === 'https://slovo-dom.duckdns.org') {
+    return true;
+  }
+  if (/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(lower)) {
+    return true;
+  }
+  return EXTRA_CORS_ORIGINS.includes(lower);
+}
+
+function getCorsHeaders(req) {
+  const origin = req && req.headers ? req.headers.origin : '';
+  if (!isAllowedOrigin(origin)) return {};
+  return {
+    'Access-Control-Allow-Origin': origin,
+    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type',
+    'Vary': 'Origin'
+  };
+}
+
+function sendJson(res, statusCode, payload, req = null) {
   res.writeHead(statusCode, {
     'Content-Type': 'application/json; charset=utf-8',
-    'Cache-Control': 'no-store'
+    'Cache-Control': 'no-store',
+    ...getCorsHeaders(req)
   });
   res.end(JSON.stringify(payload));
 }
@@ -356,8 +385,14 @@ const server = http.createServer(async (req, res) => {
     const pathname = urlObj.pathname;
 
     // --- API ROUTES ---
+    if (pathname.startsWith('/api/') && req.method === 'OPTIONS') {
+      res.writeHead(204, { ...getCorsHeaders(req), 'Access-Control-Max-Age': '86400' });
+      res.end();
+      return;
+    }
+
     if (pathname === '/api/health' && req.method === 'GET') {
-      sendJson(res, 200, { ok: true, status: 'ok', time: Date.now() });
+      sendJson(res, 200, { ok: true, status: 'ok', time: Date.now() }, req);
       return;
     }
 
@@ -367,19 +402,19 @@ const server = http.createServer(async (req, res) => {
       const cleanState = mergeFamilyState(null, body.state || {});
       const now = Date.now();
       stmtInsertFamily.run(code, JSON.stringify(cleanState), now, now);
-      sendJson(res, 200, { ok: true, code, state: cleanState, updatedAt: now });
+      sendJson(res, 200, { ok: true, code, state: cleanState, updatedAt: now }, req);
       return;
     }
 
     if (pathname === '/api/sync' && req.method === 'GET') {
       const code = normalizeCode(urlObj.searchParams.get('code'));
       if (!isValidCode(code)) {
-        sendJson(res, 400, { ok: false, error: 'INVALID_CODE' });
+        sendJson(res, 400, { ok: false, error: 'INVALID_CODE' }, req);
         return;
       }
       const row = stmtFindFamily.get(code);
       if (!row) {
-        sendJson(res, 404, { ok: false, error: 'NOT_FOUND' });
+        sendJson(res, 404, { ok: false, error: 'NOT_FOUND' }, req);
         return;
       }
       sendJson(res, 200, {
@@ -387,7 +422,7 @@ const server = http.createServer(async (req, res) => {
         code,
         state: JSON.parse(row.payload_json),
         updatedAt: row.updated_at
-      });
+      }, req);
       return;
     }
 
@@ -395,14 +430,14 @@ const server = http.createServer(async (req, res) => {
       const body = await readJsonBody(req);
       const code = normalizeCode(body.code);
       if (!isValidCode(code)) {
-        sendJson(res, 400, { ok: false, error: 'INVALID_CODE' });
+        sendJson(res, 400, { ok: false, error: 'INVALID_CODE' }, req);
         return;
       }
 
       const createIfMissing = Boolean(body.createIfMissing);
       const row = stmtFindFamily.get(code);
       if (!row && !createIfMissing) {
-        sendJson(res, 404, { ok: false, error: 'NOT_FOUND' });
+        sendJson(res, 404, { ok: false, error: 'NOT_FOUND' }, req);
         return;
       }
 
@@ -418,12 +453,12 @@ const server = http.createServer(async (req, res) => {
       const merged = mergeFamilyState(existingState, body.state || {});
       const now = Date.now();
       stmtUpsertFamily.run(code, JSON.stringify(merged), now, now);
-      sendJson(res, 200, { ok: true, code, state: merged, updatedAt: now });
+      sendJson(res, 200, { ok: true, code, state: merged, updatedAt: now }, req);
       return;
     }
 
     if (pathname.startsWith('/api/')) {
-      sendJson(res, 404, { ok: false, error: 'UNKNOWN_ENDPOINT' });
+      sendJson(res, 404, { ok: false, error: 'UNKNOWN_ENDPOINT' }, req);
       return;
     }
 
@@ -493,7 +528,7 @@ const server = http.createServer(async (req, res) => {
     });
   } catch (err) {
     const status = err && err.statusCode ? err.statusCode : 500;
-    sendJson(res, status, { ok: false, error: err.message || 'SERVER_ERROR' });
+    sendJson(res, status, { ok: false, error: err.message || 'SERVER_ERROR' }, req);
   }
 });
 

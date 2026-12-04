@@ -1,13 +1,13 @@
 // Service Worker для офлайн-работы PWA «Словознайка»
-const CACHE_NAME = 'slovo-pwa-v35';
+const CACHE_NAME = 'slovo-pwa-v36';
 
 const PRECACHE_URLS = [
   './',
   './index.html',
-  './style.css?v=35',
+  './style.css?v=36',
   './manifest.json',
-  './src/app.js?v=35',
-  './src/sync.js?v=35'
+  './src/app.js?v=36',
+  './src/sync.js?v=36'
 ];
 
 self.addEventListener('install', (event) => {
@@ -35,8 +35,8 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
 
-  // API-запросы синхронизации никогда не кэшируем
-  if (url.origin === self.location.origin && url.pathname.startsWith('/api/')) {
+  // API-запросы синхронизации никогда не кэшируем (в том числе кросс-доменные к VPS)
+  if (url.pathname.startsWith('/api/')) {
     return;
   }
 

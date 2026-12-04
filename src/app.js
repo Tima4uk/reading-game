@@ -6,7 +6,7 @@ import { WordTranslateGame } from './word-translate.js?v=35';
 import { sound } from './audio.js?v=35';
 import { PRAISE_PHRASES } from './data.js?v=35';
 import { StickersAlbum } from './stickers.js?v=35';
-import { FamilySyncManager } from './sync.js?v=35';
+import { FamilySyncManager } from './sync.js?v=36';
 
 class App {
   constructor() {
@@ -462,7 +462,7 @@ class App {
       || location.hostname === '127.0.0.1';
     if (!isSecure) return;
     window.addEventListener('load', () => {
-      navigator.serviceWorker.register('./sw.js?v=35').catch(() => {});
+      navigator.serviceWorker.register('./sw.js?v=36').catch(() => {});
     });
   }
 
