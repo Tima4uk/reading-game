@@ -6,7 +6,7 @@ import { WordTranslateGame } from './word-translate.js?v=35';
 import { sound } from './audio.js?v=35';
 import { PRAISE_PHRASES } from './data.js?v=35';
 import { StickersAlbum } from './stickers.js?v=35';
-import { FamilySyncManager } from './sync.js?v=37';
+import { FamilySyncManager } from './sync.js?v=38';
 
 class App {
   constructor() {
@@ -469,7 +469,7 @@ class App {
       || location.hostname === '127.0.0.1';
     if (!isSecure) return;
     window.addEventListener('load', () => {
-      navigator.serviceWorker.register('./sw.js?v=37').catch(() => {});
+      navigator.serviceWorker.register('./sw.js?v=38').catch(() => {});
     });
   }
 
@@ -483,14 +483,26 @@ class App {
     }
   }
 
-  onRemoteStateApplied(remoteState) {
+  mergeProfile(localProfile, remoteRaw) {
+    const local = this.normalizeProfile(localProfile, localProfile);
+    const incoming = this.normalizeProfile(remoteRaw, local);
+    const mergedStickers = [...new Set([...(local.stickers || []), ...(incoming.stickers || [])])];
+    const winner = incoming.updatedAt > local.updatedAt ? incoming : local;
+    return {
+      ...winner,
+      stickers: mergedStickers
+    };
+  }
+
+  onRemoteStateApplied(remoteState, { interactive = false } = {}) {
     if (!remoteState || typeof remoteState !== 'object') return;
     const prevLang = this.currentLang;
     const prevDiff = this.profiles[this.activePlayerId] ? this.profiles[this.activePlayerId].difficulty : 'easy';
+    const prevMode = this.currentMode;
 
     if (remoteState.profiles && typeof remoteState.profiles === 'object') {
-      const p1 = this.normalizeProfile(remoteState.profiles.player1, this.profiles.player1);
-      const p2 = this.normalizeProfile(remoteState.profiles.player2, this.profiles.player2);
+      const p1 = this.mergeProfile(this.profiles.player1, remoteState.profiles.player1);
+      const p2 = this.mergeProfile(this.profiles.player2, remoteState.profiles.player2);
       this.profiles = { player1: p1, player2: p2 };
     }
     // activePlayerId остаётся локальным для каждого устройства (два брата могут играть одновременно)
@@ -498,7 +510,9 @@ class App {
     const activeProfile = this.profiles[this.activePlayerId];
     this.stars = activeProfile.stars || 0;
     this.currentLang = activeProfile.lang || 'ru';
-    this.currentMode = activeProfile.lastMode || this.currentMode || 'words';
+    if (interactive) {
+      this.currentMode = activeProfile.lastMode || this.currentMode || 'words';
+    }
 
     this.saveProfile('player1', { touchTimestamp: false });
     this.saveProfile('player2', { touchTimestamp: false });
@@ -534,14 +548,19 @@ class App {
       }
     }
 
-    if (prevLang !== this.currentLang || prevDiff !== activeProfile.difficulty) {
+    const letterModalOpen = Boolean(
+      this.alphabetGame && (this.alphabetGame.selectedLetterItem || this.alphabetGame.selectedDigraph)
+    );
+    if (prevLang !== this.currentLang || prevDiff !== activeProfile.difficulty || (interactive && prevMode !== this.currentMode)) {
       this.switchMode(this.currentMode, { silent: true });
-    } else if (this.currentMode === 'letters' && this.alphabetGame) {
-      this.alphabetGame.start();
-    } else if (this.currentMode === 'reading' && this.readingHub) {
-      this.readingHub.start();
-    } else if (this.currentMode === 'translate' && this.wordTranslate) {
-      this.wordTranslate.start();
+    } else if (interactive && !letterModalOpen) {
+      if (this.currentMode === 'letters' && this.alphabetGame) {
+        this.alphabetGame.start();
+      } else if (this.currentMode === 'reading' && this.readingHub) {
+        this.readingHub.start();
+      } else if (this.currentMode === 'translate' && this.wordTranslate) {
+        this.wordTranslate.start();
+      }
     }
   }
 
@@ -648,7 +667,7 @@ class App {
     if (btnSyncNow) {
       btnSyncNow.addEventListener('click', async () => {
         sound.playLetterClick();
-        const res = await this.syncManager.syncNow();
+        const res = await this.syncManager.syncNow({ interactive: true });
         if (res.ok) sound.playSuccess();
       });
     }

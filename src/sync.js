@@ -28,6 +28,7 @@ export class FamilySyncManager {
     this.status = this.getCode() ? 'idle' : 'disconnected';
     this.lastError = '';
     this.dirty = false;
+    this.mutationVersion = 0;
     this.debounceTimer = null;
     this.inFlightPromise = null;
     this.onStatusChange = () => {};
@@ -189,7 +190,7 @@ export class FamilySyncManager {
     };
   }
 
-  applyRemoteState(state) {
+  applyRemoteState(state, { interactive = false } = {}) {
     if (!state || typeof state !== 'object') return;
 
     if (state.playerProgress && typeof state.playerProgress === 'object') {
@@ -204,7 +205,7 @@ export class FamilySyncManager {
     }
 
     if (this.app && typeof this.app.onRemoteStateApplied === 'function') {
-      this.app.onRemoteStateApplied(state);
+      this.app.onRemoteStateApplied(state, { interactive });
     }
   }
 
@@ -236,7 +237,7 @@ export class FamilySyncManager {
         localStorage.setItem(LAST_SYNC_KEY, String(data.updatedAt || Date.now()));
       } catch (_) {}
       this.dirty = false;
-      this.applyRemoteState(data.state);
+      this.applyRemoteState(data.state, { interactive: true });
       this.setStatus('synced');
       return { ok: true, code: data.code };
     } catch (_) {
@@ -280,7 +281,7 @@ export class FamilySyncManager {
         localStorage.setItem(LAST_SYNC_KEY, String(data.updatedAt || Date.now()));
       } catch (_) {}
       this.dirty = false;
-      this.applyRemoteState(data.state);
+      this.applyRemoteState(data.state, { interactive: true });
       this.setStatus('synced');
       return { ok: true, code: data.code || clean };
     } catch (_) {
@@ -289,7 +290,7 @@ export class FamilySyncManager {
     }
   }
 
-  async syncNow({ keepalive = false } = {}) {
+  async syncNow({ keepalive = false, interactive = false } = {}) {
     const code = this.getCode();
     if (!code) {
       this.setStatus('disconnected');
@@ -306,6 +307,7 @@ export class FamilySyncManager {
     }
 
     this.setStatus('syncing');
+    const startedVersion = this.mutationVersion;
     const run = (async () => {
       try {
         const res = await fetch(this.apiUrl('/api/sync'), {
@@ -331,8 +333,10 @@ export class FamilySyncManager {
         try {
           localStorage.setItem(LAST_SYNC_KEY, String(data.updatedAt || Date.now()));
         } catch (_) {}
-        this.dirty = false;
-        this.applyRemoteState(data.state);
+        if (this.mutationVersion === startedVersion) {
+          this.dirty = false;
+        }
+        this.applyRemoteState(data.state, { interactive });
         this.setStatus('synced');
         return { ok: true };
       } catch (_) {
@@ -351,6 +355,7 @@ export class FamilySyncManager {
 
   scheduleSync(delayMs = 2000) {
     this.dirty = true;
+    this.mutationVersion++;
     if (!this.getCode()) return;
     if (this.debounceTimer) {
       clearTimeout(this.debounceTimer);
