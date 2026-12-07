@@ -1,7 +1,7 @@
 // Переиспользуемый модуль «Прописи» (Canvas Letter Tracer)
 // Позволяет обводить букву пальцем или мышкой по пунктирному контуру с проверкой заполнения
 
-import { sound } from './audio.js?v=40';
+import { sound } from './audio.js?v=41';
 
 export const TRACER_COLORS = [
   { hex: '#f43f5e', names: { ru: 'Розовый мелок', pl: 'Różowa kredka', en: 'Pink crayon' } },
@@ -69,6 +69,7 @@ export function getLetterRenderSpec(letterCase = 'upper', letterStyle = 'print',
         baseFontSize: 82,
         baselineY: 92,
         maskExtraStroke: 0,
+        visualExtraStroke: 0,
         visibleBrush: 12,
         paintMaskWidth: 13,
         checkpointSpacing: 9
@@ -80,6 +81,7 @@ export function getLetterRenderSpec(letterCase = 'upper', letterStyle = 'print',
       baseFontSize: 86,
       baselineY: 88,
       maskExtraStroke: 0,
+      visualExtraStroke: 0,
       visibleBrush: 11,
       paintMaskWidth: 12,
       checkpointSpacing: 8
@@ -89,17 +91,18 @@ export function getLetterRenderSpec(letterCase = 'upper', letterStyle = 'print',
   const isPl = lang === 'pl';
   const isEn = lang === 'en';
   const fontFamily = isPl
-    ? '"Playwrite PL", cursive'
-    : (isEn ? '"Playwrite US Trad", cursive' : '"Miama Nueva", cursive');
+    ? '"Playwrite DE Grund", cursive'
+    : (isEn ? '"Playwrite US Modern", cursive' : '"Propisi", cursive');
 
   if (!isLower) {
     return {
       fontWeight: '400',
       fontFamily,
-      baseFontSize: (isPl || isEn) ? 66 : 96,
-      baselineY: (isPl || isEn) ? 84 : 86,
-      maskExtraStroke: (isPl || isEn) ? 3.5 : 4.6,
-      visibleBrush: 9.5,
+      baseFontSize: (isPl || isEn) ? 68 : 88,
+      baselineY: 84,
+      maskExtraStroke: (isPl || isEn) ? 2.6 : 3.2,
+      visualExtraStroke: 0,
+      visibleBrush: 8.5,
       paintMaskWidth: 10.5,
       checkpointSpacing: 8
     };
@@ -108,10 +111,11 @@ export function getLetterRenderSpec(letterCase = 'upper', letterStyle = 'print',
   return {
     fontWeight: '400',
     fontFamily,
-    baseFontSize: (isPl || isEn) ? 70 : 106,
+    baseFontSize: (isPl || isEn) ? 72 : 94,
     baselineY: 82,
-    maskExtraStroke: (isPl || isEn) ? 3.5 : 4.6,
-    visibleBrush: 9.5,
+    maskExtraStroke: (isPl || isEn) ? 2.6 : 3.2,
+    visualExtraStroke: 0,
+    visibleBrush: 8.5,
     paintMaskWidth: 10.5,
     checkpointSpacing: 8
   };
@@ -759,8 +763,8 @@ export class LetterTracer {
     const descY = Math.round(Math.min(s - 10, (spec.baselineY + 18) * scale));
 
     ctx.save();
-    if (this.letterStyle === 'cursive' && this.lang !== 'pl') {
-      // Косые линии прописи (~65°) для русского и английского курсива
+    if (this.letterStyle === 'cursive' && this.lang === 'ru') {
+      // Косые линии прописи (~65°) для русского классического курсива
       ctx.save();
       ctx.beginPath();
       ctx.rect(14, 8, s - 28, s - 16);
@@ -835,19 +839,23 @@ export class LetterTracer {
     this.ctx.lineJoin = 'round';
     this.ctx.lineCap = 'round';
 
-    // Мягкая заливка-призрак
+    // Мягкая заливка-призрак (без толстой обводки, чтобы внутренние петли не слипались)
     const ghostFill = this.guideHighlightActive ? '#fef08a' : '#e2e8f0';
-    if (spec.maskExtraStroke > 0) {
-      this.ctx.lineWidth = spec.maskExtraStroke * scale;
+    const visualExtra = Number(spec.visualExtraStroke) || 0;
+    if (visualExtra > 0) {
+      this.ctx.lineWidth = visualExtra * scale;
       this.ctx.strokeStyle = ghostFill;
       this.ctx.strokeText(glyph, cx, cy);
     }
     this.ctx.fillStyle = ghostFill;
     this.ctx.fillText(glyph, cx, cy);
 
-    // Пунктирный контур
-    this.ctx.lineWidth = this.guideHighlightActive ? 3 : 2.2;
-    this.ctx.setLineDash([5, 5]);
+    // Пунктирный контур (тонкий и чёткий для петель прописей)
+    const isCursive = this.letterStyle === 'cursive';
+    this.ctx.lineWidth = this.guideHighlightActive
+      ? (isCursive ? 2.4 : 3)
+      : (isCursive ? 1.5 : 2.2);
+    this.ctx.setLineDash(isCursive ? [4, 4] : [5, 5]);
     this.ctx.strokeStyle = this.guideHighlightActive ? '#f59e0b' : '#94a3b8';
     this.ctx.strokeText(glyph, cx, cy);
     this.ctx.restore();
@@ -877,8 +885,9 @@ export class LetterTracer {
     this.ctx.shadowColor = 'rgba(16, 185, 129, 0.35)';
     this.ctx.shadowBlur = 12;
 
-    if (spec.maskExtraStroke > 0) {
-      const ribbonW = Math.max(3, spec.maskExtraStroke * scale);
+    const visualExtra = Number(spec.visualExtraStroke) || 0;
+    if (visualExtra > 0) {
+      const ribbonW = Math.max(3, visualExtra * scale);
       this.ctx.lineWidth = ribbonW + 2.5;
       this.ctx.strokeStyle = '#059669';
       this.ctx.strokeText(glyph, cx, cy);
@@ -892,7 +901,7 @@ export class LetterTracer {
       this.ctx.fillStyle = '#10b981';
       this.ctx.fillText(glyph, cx, cy);
       this.ctx.shadowBlur = 0;
-      this.ctx.lineWidth = 3;
+      this.ctx.lineWidth = this.letterStyle === 'cursive' ? 1.8 : 3;
       this.ctx.strokeStyle = '#059669';
       this.ctx.strokeText(glyph, cx, cy);
     }

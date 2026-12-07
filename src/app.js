@@ -1,13 +1,13 @@
 // Главный модуль приложения: Управление режимами, языками, звездами и конфетти
-import { AlphabetGame } from './alphabet.js?v=40';
-import { ReadingHubGame } from './reading-hub.js?v=40';
-import { WordsHubGame } from './words-hub.js?v=40';
-import { WordTranslateGame } from './word-translate.js?v=40';
-import { sound } from './audio.js?v=40';
-import { PRAISE_PHRASES } from './data.js?v=40';
-import { StickersAlbum } from './stickers.js?v=40';
-import { FamilySyncManager } from './sync.js?v=40';
-import { VoicePraiseManager } from './voice-praise.js?v=40';
+import { AlphabetGame } from './alphabet.js?v=41';
+import { ReadingHubGame } from './reading-hub.js?v=41';
+import { WordsHubGame } from './words-hub.js?v=41';
+import { WordTranslateGame } from './word-translate.js?v=41';
+import { sound } from './audio.js?v=41';
+import { PRAISE_PHRASES } from './data.js?v=41';
+import { StickersAlbum } from './stickers.js?v=41';
+import { FamilySyncManager } from './sync.js?v=41';
+import { VoicePraiseManager } from './voice-praise.js?v=41';
 
 const ALLOWED_SPEECH_RATES = [0.85, 1, 1.1];
 
@@ -536,7 +536,7 @@ class App {
       || location.hostname === '127.0.0.1';
     if (!isSecure) return;
     window.addEventListener('load', () => {
-      navigator.serviceWorker.register('./sw.js?v=40').catch(() => {});
+      navigator.serviceWorker.register('./sw.js?v=41').catch(() => {});
     });
   }
 

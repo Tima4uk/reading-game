@@ -1,6 +1,6 @@
 // Модуль «Голос родителей»: локальное хранение похвал в IndexedDB, запись с микрофона и синхронизация по коду семьи
 
-import { resolveApiBase } from './sync.js?v=40';
+import { resolveApiBase } from './sync.js?v=41';
 
 const DB_NAME = 'slovo_voice_praise_v1';
 const DB_VERSION = 1;
