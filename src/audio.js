@@ -1,6 +1,7 @@
 // Модуль аудио: Синтез звуковых эффектов (Web Audio API), локальные аудиоклипы (assets/audio/) и озвучивание речи (SpeechSynthesis API)
 
-import { getLetterPhonics, getDigraphPhonics } from './phonics.js?v=39';
+import { getLetterPhonics, getDigraphPhonics } from './phonics.js?v=40';
+import { resolveApiBase } from './sync.js?v=40';
 
 // Произношение отдельных букв (чтобы согласные не проглатывались как предлоги, а Ъ/Ь не молчали)
 const RU_LETTER_SPOKEN = {
@@ -539,27 +540,75 @@ export function buildBlendSpeechPlan({ left, right, syl, lang = 'ru', mode = 'cv
   };
 }
 
+const NEURAL_TTS_PREF_KEY = 'reading_game_neural_tts';
+const ALLOWED_SPEECH_RATES = [0.85, 1, 1.1];
+const MAX_TTS_BLOB_CACHE = 120;
+
 class SoundEngine {
   constructor() {
     this.ctx = null;
     this.soundEnabled = true;
     this.speechEnabled = true;
+    this.speechRateMultiplier = 1.0;
+    this.neuralTtsEnabled = this.loadNeuralTtsPref();
     this.voices = [];
     this.speakTimer = null;
     this.pendingUtterances = [];
     this.audioManifest = null;
     this.audioClipCache = new Map();
     this.activeClip = null;
+    this.sharedAudioEl = typeof Audio !== 'undefined' ? new Audio() : null;
+    if (this.sharedAudioEl) {
+      this.sharedAudioEl.playsInline = true;
+    }
+    this.speechToken = 0;
+    this.activeTtsAbort = null;
+    this.activeTempAudioUrl = null;
+    this.ttsBlobCache = new Map();
+    this.ttsUnavailableUntil = 0;
     this.initAudioContext();
     this.initVoices();
     this.loadAudioManifest();
+    if (typeof window !== 'undefined') {
+      window.addEventListener('online', () => {
+        this.ttsUnavailableUntil = 0;
+      });
+    }
+  }
+
+  loadNeuralTtsPref() {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        return localStorage.getItem(NEURAL_TTS_PREF_KEY) !== '0';
+      }
+    } catch (_) {}
+    return true;
+  }
+
+  setNeuralTtsEnabled(enabled) {
+    this.neuralTtsEnabled = Boolean(enabled);
+    if (this.neuralTtsEnabled) {
+      this.ttsUnavailableUntil = 0;
+    }
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(NEURAL_TTS_PREF_KEY, this.neuralTtsEnabled ? '1' : '0');
+      }
+    } catch (_) {}
+    return this.neuralTtsEnabled;
+  }
+
+  setSpeechRateMultiplier(rate) {
+    const num = Number(rate);
+    this.speechRateMultiplier = ALLOWED_SPEECH_RATES.includes(num) ? num : 1.0;
+    return this.speechRateMultiplier;
   }
 
   async loadAudioManifest() {
     if (typeof window === 'undefined' || typeof fetch !== 'function') return;
     if (window.location && window.location.protocol === 'file:') return;
     try {
-      const resp = await fetch('assets/audio/manifest.json?v=39');
+      const resp = await fetch('assets/audio/manifest.json?v=40');
       if (resp && resp.ok) {
         this.audioManifest = await resp.json();
       }
@@ -622,8 +671,24 @@ class SoundEngine {
     return preferred || matchingVoices[0];
   }
 
+  _cleanupTempAudioUrl() {
+    if (this.activeTempAudioUrl) {
+      try {
+        URL.revokeObjectURL(this.activeTempAudioUrl);
+      } catch (_) {}
+      this.activeTempAudioUrl = null;
+    }
+  }
+
   // Полная остановка текущей и запланированной озвучки
   stopSpeech() {
+    this.speechToken++;
+    if (this.activeTtsAbort) {
+      try {
+        this.activeTtsAbort.abort();
+      } catch (_) {}
+      this.activeTtsAbort = null;
+    }
     this.pendingUtterances = [];
     if (this.speakTimer) {
       clearTimeout(this.speakTimer);
@@ -638,6 +703,13 @@ class SoundEngine {
       }
       this.activeClip = null;
     }
+    if (this.sharedAudioEl) {
+      try {
+        this.sharedAudioEl.pause();
+        this.sharedAudioEl.currentTime = 0;
+      } catch (_) {}
+    }
+    this._cleanupTempAudioUrl();
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       window.speechSynthesis.cancel();
     }
@@ -692,9 +764,177 @@ class SoundEngine {
     return true;
   }
 
+  // Нейронная озвучка через VPS (/api/tts) с кэшированием и мгновенным откатом на локальный TTS
+  playNeuralTTS(text, lang, baseRate, token, onFallback) {
+    if (!this.neuralTtsEnabled || typeof fetch !== 'function' || !this.sharedAudioEl) return false;
+    if (typeof window !== 'undefined' && window.location && window.location.protocol === 'file:') return false;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
+    if (Date.now() < this.ttsUnavailableUntil) return false;
+
+    const cleanText = String(text || '').replace(/\u0301/g, '').replace(/\s+/g, ' ').trim();
+    if (!cleanText || cleanText.length > 280) return false;
+
+    const neuralBase = Math.max(0.9, Math.min(1.05, (Number(baseRate) || 0.85) + 0.12));
+    const playbackRate = Math.min(1.3, Math.max(0.72, neuralBase * this.speechRateMultiplier));
+    const cacheKey = `${lang}|${cleanText}`;
+
+    const playBlobUrl = (blobUrl) => {
+      if (token !== this.speechToken || !this.speechEnabled || !this.sharedAudioEl) return;
+      const audio = this.sharedAudioEl;
+      let fellBack = false;
+      const triggerFallback = () => {
+        if (fellBack || token !== this.speechToken) return;
+        fellBack = true;
+        if (this.activeClip === audio) this.activeClip = null;
+        if (onFallback) onFallback();
+      };
+
+      try {
+        audio.pause();
+        audio.src = blobUrl;
+        audio.preservesPitch = true;
+        if ('webkitPreservesPitch' in audio) {
+          audio.webkitPreservesPitch = true;
+        }
+        audio.playbackRate = playbackRate;
+        this.activeClip = audio;
+        audio.addEventListener('error', triggerFallback, { once: true });
+        audio.addEventListener('ended', () => {
+          if (this.activeClip === audio && token === this.speechToken) {
+            this.activeClip = null;
+          }
+        }, { once: true });
+        const playPromise = audio.play();
+        if (playPromise && typeof playPromise.catch === 'function') {
+          playPromise.catch(() => triggerFallback());
+        }
+      } catch (_) {
+        triggerFallback();
+      }
+    };
+
+    const cachedEntry = this.ttsBlobCache.get(cacheKey);
+    if (cachedEntry && cachedEntry.url) {
+      playBlobUrl(cachedEntry.url);
+      return true;
+    }
+
+    const apiBase = resolveApiBase();
+    const ttsUrl = `${apiBase}/api/tts?lang=${encodeURIComponent(lang)}&text=${encodeURIComponent(cleanText)}`;
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    if (ctrl) {
+      this.activeTtsAbort = ctrl;
+    }
+    const timeoutId = setTimeout(() => {
+      if (ctrl) {
+        try {
+          ctrl.abort();
+        } catch (_) {}
+      }
+    }, 3500);
+
+    fetch(ttsUrl, ctrl ? { signal: ctrl.signal } : undefined)
+      .then(async (resp) => {
+        clearTimeout(timeoutId);
+        if (this.activeTtsAbort === ctrl) this.activeTtsAbort = null;
+        if (token !== this.speechToken) return;
+        if (!resp || !resp.ok) {
+          if (resp && resp.status === 503) {
+            this.ttsUnavailableUntil = Date.now() + 60000;
+          }
+          if (onFallback) onFallback();
+          return;
+        }
+        const blob = await resp.blob();
+        if (token !== this.speechToken) return;
+        if (!blob || blob.size === 0 || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') {
+          if (onFallback) onFallback();
+          return;
+        }
+        if (this.ttsBlobCache.size >= MAX_TTS_BLOB_CACHE) {
+          const oldestKey = this.ttsBlobCache.keys().next().value;
+          const oldestVal = this.ttsBlobCache.get(oldestKey);
+          this.ttsBlobCache.delete(oldestKey);
+          if (oldestVal && oldestVal.url) {
+            try {
+              URL.revokeObjectURL(oldestVal.url);
+            } catch (_) {}
+          }
+        }
+        const blobUrl = URL.createObjectURL(blob);
+        this.ttsBlobCache.set(cacheKey, { url: blobUrl, blob });
+        playBlobUrl(blobUrl);
+      })
+      .catch(() => {
+        clearTimeout(timeoutId);
+        if (this.activeTtsAbort === ctrl) this.activeTtsAbort = null;
+        if (token !== this.speechToken) return;
+        this.ttsUnavailableUntil = Date.now() + 60000;
+        if (onFallback) onFallback();
+      });
+
+    return true;
+  }
+
+  // Проигрывание пользовательской голосовой записи (Blob из IndexedDB)
+  playAudioBlob(blob) {
+    if (!this.speechEnabled || !blob || !this.sharedAudioEl || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') {
+      return Promise.resolve(false);
+    }
+    this.stopSpeech();
+    const token = this.speechToken;
+    const blobUrl = URL.createObjectURL(blob);
+    this.activeTempAudioUrl = blobUrl;
+    const audio = this.sharedAudioEl;
+
+    return new Promise((resolve) => {
+      let settled = false;
+      const finish = (ok) => {
+        if (settled) return;
+        settled = true;
+        if (this.activeTempAudioUrl === blobUrl) {
+          this._cleanupTempAudioUrl();
+        } else {
+          try {
+            URL.revokeObjectURL(blobUrl);
+          } catch (_) {}
+        }
+        if (this.activeClip === audio && token === this.speechToken) {
+          this.activeClip = null;
+        }
+        resolve(ok);
+      };
+
+      try {
+        audio.pause();
+        audio.src = blobUrl;
+        audio.playbackRate = 1.0;
+        this.activeClip = audio;
+        audio.addEventListener('error', () => finish(false), { once: true });
+        audio.addEventListener('ended', () => finish(true), { once: true });
+        const playPromise = audio.play();
+        if (playPromise && typeof playPromise.catch === 'function') {
+          playPromise.catch(() => finish(false));
+        }
+      } catch (_) {
+        finish(false);
+      }
+    });
+  }
+
   // Очередь последовательных фраз (например «ммм» -> «ааа» -> «ма») без обрыва уже звучащей части
   _queueUtterances(items, lang, { cancelFirst = true } = {}) {
-    if (!this.speechEnabled || typeof window === 'undefined' || !('speechSynthesis' in window) || !Array.isArray(items) || items.length === 0) {
+    if (!this.speechEnabled || !Array.isArray(items) || items.length === 0) {
+      return;
+    }
+
+    if (cancelFirst && items.length === 1) {
+      const single = items[0];
+      this._speakUtterance(single.text, lang, single.rate ?? 0.85, single.pitch ?? 1.05);
+      return;
+    }
+
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
       return;
     }
 
@@ -705,7 +945,7 @@ class SoundEngine {
         const item = list[i];
         const utterance = new SpeechSynthesisUtterance(item.text);
         utterance.lang = this.getLangTag(lang);
-        utterance.rate = item.rate ?? 0.85;
+        utterance.rate = Math.min(1.5, Math.max(0.55, (item.rate ?? 0.85) * this.speechRateMultiplier));
         utterance.pitch = item.pitch ?? 1.05;
         if (voice) utterance.voice = voice;
         synth.speak(utterance);
@@ -721,20 +961,7 @@ class SoundEngine {
       return;
     }
 
-    if (this.activeClip) {
-      try {
-        this.activeClip.pause();
-        this.activeClip.currentTime = 0;
-      } catch (e) {
-        // Игнорируем ошибку остановки аудиотега
-      }
-      this.activeClip = null;
-    }
-
-    if (this.speakTimer) {
-      clearTimeout(this.speakTimer);
-      this.speakTimer = null;
-    }
+    this.stopSpeech();
 
     this.pendingUtterances = [...items];
     const wasBusy = synth.speaking || synth.pending;
@@ -769,47 +996,45 @@ class SoundEngine {
     this._queueUtterances(plan.items, lang, { cancelFirst: plan.cancelFirst });
   }
 
-  // Безопасный запуск SpeechSynthesis без бага проглатывания после cancel() в браузерах
+  // Безопасный запуск озвучки (приоритет нейронному голосу, откат на локальный SpeechSynthesis)
   _speakUtterance(text, lang, rate = 0.85, pitch = 1.05) {
-    if (!this.speechEnabled || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    if (!this.speechEnabled || !text) return;
 
-    if (this.activeClip) {
-      try {
-        this.activeClip.pause();
-        this.activeClip.currentTime = 0;
-      } catch (e) {
-        // Игнорируем ошибку остановки аудиотега
+    this.stopSpeech();
+    const token = this.speechToken;
+
+    const runBrowserFallback = () => {
+      if (token !== this.speechToken || !this.speechEnabled) return;
+      if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+
+      const synth = window.speechSynthesis;
+      const wasBusy = synth.speaking || synth.pending;
+      synth.cancel();
+
+      const startSpeak = () => {
+        this.speakTimer = null;
+        if (token !== this.speechToken || !this.speechEnabled) return;
+        const utterance = new SpeechSynthesisUtterance(text);
+        utterance.lang = this.getLangTag(lang);
+        utterance.rate = Math.min(1.5, Math.max(0.55, rate * this.speechRateMultiplier));
+        utterance.pitch = pitch;
+
+        const voice = this.getVoice(lang);
+        if (voice) utterance.voice = voice;
+
+        synth.speak(utterance);
+      };
+
+      if (wasBusy) {
+        this.speakTimer = setTimeout(startSpeak, 35);
+      } else {
+        startSpeak();
       }
-      this.activeClip = null;
-    }
-
-    if (this.speakTimer) {
-      clearTimeout(this.speakTimer);
-      this.speakTimer = null;
-    }
-
-    const synth = window.speechSynthesis;
-    const wasBusy = synth.speaking || synth.pending;
-    synth.cancel();
-
-    const startSpeak = () => {
-      this.speakTimer = null;
-      if (!this.speechEnabled) return;
-      const utterance = new SpeechSynthesisUtterance(text);
-      utterance.lang = this.getLangTag(lang);
-      utterance.rate = rate;
-      utterance.pitch = pitch;
-
-      const voice = this.getVoice(lang);
-      if (voice) utterance.voice = voice;
-
-      synth.speak(utterance);
     };
 
-    if (wasBusy) {
-      this.speakTimer = setTimeout(startSpeak, 35);
-    } else {
-      startSpeak();
+    const triedNeural = this.playNeuralTTS(text, lang, rate, token, runBrowserFallback);
+    if (!triedNeural) {
+      runBrowserFallback();
     }
   }
 

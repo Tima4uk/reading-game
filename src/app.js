@@ -1,27 +1,34 @@
 // Главный модуль приложения: Управление режимами, языками, звездами и конфетти
-import { AlphabetGame } from './alphabet.js?v=39';
-import { ReadingHubGame } from './reading-hub.js?v=39';
-import { WordsHubGame } from './words-hub.js?v=39';
-import { WordTranslateGame } from './word-translate.js?v=39';
-import { sound } from './audio.js?v=39';
-import { PRAISE_PHRASES } from './data.js?v=39';
-import { StickersAlbum } from './stickers.js?v=39';
-import { FamilySyncManager } from './sync.js?v=39';
+import { AlphabetGame } from './alphabet.js?v=40';
+import { ReadingHubGame } from './reading-hub.js?v=40';
+import { WordsHubGame } from './words-hub.js?v=40';
+import { WordTranslateGame } from './word-translate.js?v=40';
+import { sound } from './audio.js?v=40';
+import { PRAISE_PHRASES } from './data.js?v=40';
+import { StickersAlbum } from './stickers.js?v=40';
+import { FamilySyncManager } from './sync.js?v=40';
+import { VoicePraiseManager } from './voice-praise.js?v=40';
+
+const ALLOWED_SPEECH_RATES = [0.85, 1, 1.1];
 
 class App {
   constructor() {
     this.praiseTimer = null;
+    this.winCountForPraise = 0;
+    this.selectedVpTarget = 'all';
 
     this.initProfiles();
     const activeProfile = this.profiles[this.activePlayerId];
     this.currentLang = activeProfile.lang || 'ru'; // 'ru' | 'pl' | 'en'
     this.currentMode = activeProfile.lastMode || 'words'; // 'letters' | 'reading' | 'words' | 'translate'
+    sound.setSpeechRateMultiplier(activeProfile.speechRate);
     this.syncDifficultyStorage(activeProfile.difficulty, { forceBuilder: true });
 
     this.initDOM();
     this.applyTheme(activeProfile.theme);
     this.syncManager = new FamilySyncManager(this);
     this.syncManager.onStatusChange = () => this.updateSyncUI();
+    this.voicePraiseManager = new VoicePraiseManager();
     this.initGames();
     this.wordTranslate.difficulty = activeProfile.difficulty;
     this.attachGlobalEvents();
@@ -39,6 +46,15 @@ class App {
     this.switchMode(this.currentMode, { silent: true });
     this.maybeShowWhoPlaysModal();
     this.registerServiceWorker();
+
+    this.voicePraiseManager.init().then(() => {
+      this.renderVoicePraisesUI();
+      const code = this.syncManager.getCode();
+      if (code) {
+        this.voicePraiseManager.syncWithServer(code).then(() => this.renderVoicePraisesUI());
+      }
+    });
+
     if (this.syncManager.getCode()) {
       setTimeout(() => this.syncManager.syncNow(), 400);
     }
@@ -59,6 +75,8 @@ class App {
     if (base.difficulty !== 'hard' && base.difficulty !== 'easy') base.difficulty = fallback.difficulty;
     if (!['letters', 'reading', 'words', 'translate'].includes(base.lastMode)) base.lastMode = fallback.lastMode;
     if (!['day', 'forest', 'cozy', 'space'].includes(base.theme)) base.theme = fallback.theme || 'day';
+    const srNum = Number(base.speechRate);
+    base.speechRate = ALLOWED_SPEECH_RATES.includes(srNum) ? srNum : (fallback.speechRate || 1);
     base.stars = Number.isFinite(Number(base.stars)) ? Number(base.stars) : 0;
     const isDefaultAvatar = fallback.id === 'player2'
       ? (base.avatar === '👧' || base.avatar === '🦁')
@@ -69,7 +87,8 @@ class App {
       || !isDefaultAvatar
       || base.lang !== 'ru'
       || base.difficulty !== 'easy'
-      || base.theme !== 'day';
+      || base.theme !== 'day'
+      || base.speechRate !== 1;
     const rawUpdated = Number(raw && raw.updatedAt);
     if (Number.isFinite(rawUpdated) && rawUpdated > 0) {
       base.updatedAt = Math.floor(rawUpdated);
@@ -113,8 +132,8 @@ class App {
     this.migrateLegacyProgressToPlayer1();
     const legacyStars = parseInt(localStorage.getItem('reading_game_stars') || '0', 10) || 0;
     const defaultProfiles = {
-      player1: { id: 'player1', name: 'Игрок 1', avatar: '👦', stars: legacyStars, stickers: [], lang: 'ru', difficulty: 'easy', lastMode: 'words', theme: 'day', updatedAt: 0 },
-      player2: { id: 'player2', name: 'Игрок 2', avatar: '🦁', stars: 0, stickers: [], lang: 'ru', difficulty: 'easy', lastMode: 'words', theme: 'day', updatedAt: 0 }
+      player1: { id: 'player1', name: 'Игрок 1', avatar: '👦', stars: legacyStars, stickers: [], lang: 'ru', difficulty: 'easy', lastMode: 'words', theme: 'day', speechRate: 1, updatedAt: 0 },
+      player2: { id: 'player2', name: 'Игрок 2', avatar: '🦁', stars: 0, stickers: [], lang: 'ru', difficulty: 'easy', lastMode: 'words', theme: 'day', speechRate: 1, updatedAt: 0 }
     };
 
     let p1 = null;
@@ -219,6 +238,7 @@ class App {
     this.updateStarsDisplay();
     this.updateAlbumBadge();
     this.applyTheme(p.theme);
+    sound.setSpeechRateMultiplier(p.speechRate);
     this.switchMode(targetMode, { silent: true });
   }
 
@@ -272,6 +292,19 @@ class App {
         this.wordTranslate.start();
       }
     }
+    this.updateProfilesUI();
+  }
+
+  setProfileSpeechRate(rate) {
+    const num = Number(rate);
+    if (!ALLOWED_SPEECH_RATES.includes(num)) return;
+    const profile = this.profiles && this.profiles[this.activePlayerId];
+    if (profile) {
+      profile.speechRate = num;
+      this.saveProfile(this.activePlayerId);
+    }
+    sound.setSpeechRateMultiplier(num);
+    sound.playLetterClick();
     this.updateProfilesUI();
   }
 
@@ -352,11 +385,25 @@ class App {
       nameInput.value = current.name;
     }
 
-    // Подсветка уровня сложности активного игрока
+    // Подсветка уровня сложности и скорости озвучки активного игрока
     const btnDiffEasy = document.getElementById('btn-profile-diff-easy');
     const btnDiffHard = document.getElementById('btn-profile-diff-hard');
     if (btnDiffEasy) btnDiffEasy.classList.toggle('active', current.difficulty !== 'hard');
     if (btnDiffHard) btnDiffHard.classList.toggle('active', current.difficulty === 'hard');
+
+    const currentRate = ALLOWED_SPEECH_RATES.includes(Number(current.speechRate)) ? Number(current.speechRate) : 1;
+    document.querySelectorAll('.profile-speed-btn').forEach(btn => {
+      btn.classList.toggle('active', Number(btn.dataset.speechRate) === currentRate);
+    });
+
+    const vpP1 = document.getElementById('vp-target-p1');
+    const vpP2 = document.getElementById('vp-target-p2');
+    if (vpP1 && this.profiles.player1) {
+      vpP1.textContent = `${this.profiles.player1.avatar} ${this.profiles.player1.name}`;
+    }
+    if (vpP2 && this.profiles.player2) {
+      vpP2.textContent = `${this.profiles.player2.avatar} ${this.profiles.player2.name}`;
+    }
 
     // Подсветка активной аватарки в сетке выбора
     const avatarBtns = document.querySelectorAll('.avatar-pick-btn');
@@ -364,6 +411,7 @@ class App {
       btn.classList.toggle('active', btn.dataset.avatar === current.avatar);
     });
 
+    this.renderVoicePraisesUI();
     this.updateAlbumBadge();
   }
 
@@ -385,6 +433,7 @@ class App {
     this.btnModeWords = document.getElementById('tab-words');
     this.btnModeTranslate = document.getElementById('tab-translate');
     this.btnSound = document.getElementById('btn-sound');
+    this.btnNeuralTts = document.getElementById('btn-neural-tts');
     this.btnFullscreen = document.getElementById('btn-fullscreen');
     this.celebrationModal = document.getElementById('celebration-modal');
 
@@ -397,6 +446,19 @@ class App {
     }
 
     this.updateStarsDisplay();
+  }
+
+  onMiniWin() {
+    this.launchMiniConfetti();
+    if (this.syncManager) this.syncManager.scheduleSync();
+    this.winCountForPraise++;
+    if (
+      this.winCountForPraise % 5 === 0 &&
+      this.voicePraiseManager &&
+      this.voicePraiseManager.hasClipsForPlayer(this.activePlayerId)
+    ) {
+      this.speakPraise({ preferParentVoiceOnly: true });
+    }
   }
 
   initGames() {
@@ -412,8 +474,7 @@ class App {
         this.addStars(count);
       },
       onWinEffect: () => {
-        this.launchMiniConfetti();
-        triggerSync();
+        this.onMiniWin();
       }
     });
 
@@ -425,8 +486,7 @@ class App {
         this.addStars(count);
       },
       onWinEffect: () => {
-        this.launchMiniConfetti();
-        triggerSync();
+        this.onMiniWin();
       }
     });
 
@@ -438,13 +498,11 @@ class App {
         this.addStars(count);
       },
       onWinEffect: () => {
-        this.launchMiniConfetti();
-        triggerSync();
+        this.onMiniWin();
       },
       onWordFound: () => {
         this.addStars(1);
-        this.launchMiniConfetti();
-        triggerSync();
+        this.onMiniWin();
       },
       onWordSearchComplete: () => {
         this.addStars(3);
@@ -453,8 +511,7 @@ class App {
       },
       onWordBuilt: () => {
         this.addStars(2);
-        this.launchMiniConfetti();
-        triggerSync();
+        this.onMiniWin();
       }
     });
 
@@ -466,8 +523,7 @@ class App {
         this.addStars(count);
       },
       onWinEffect: () => {
-        this.launchMiniConfetti();
-        triggerSync();
+        this.onMiniWin();
       }
     });
   }
@@ -480,7 +536,7 @@ class App {
       || location.hostname === '127.0.0.1';
     if (!isSecure) return;
     window.addEventListener('load', () => {
-      navigator.serviceWorker.register('./sw.js?v=39').catch(() => {});
+      navigator.serviceWorker.register('./sw.js?v=40').catch(() => {});
     });
   }
 
@@ -534,6 +590,7 @@ class App {
     if (this.btnLangEn) this.btnLangEn.classList.toggle('active', this.currentLang === 'en');
 
     this.applyTheme(activeProfile.theme);
+    sound.setSpeechRateMultiplier(activeProfile.speechRate);
     this.updateStarsDisplay();
     this.updateLanguageUI();
     this.updateProfilesUI();
@@ -608,11 +665,18 @@ class App {
       this.btnModeTranslate.addEventListener('click', () => this.switchMode('translate'));
     }
 
-    // Звук вкл/выкл
+    // Звук вкл/выкл и живой голос
     if (this.btnSound) {
       this.btnSound.addEventListener('click', () => {
         const enabled = sound.toggleSound();
         this.updateSoundButtonUI(enabled);
+      });
+    }
+    if (this.btnNeuralTts) {
+      this.btnNeuralTts.addEventListener('click', () => {
+        sound.playLetterClick();
+        sound.setNeuralTtsEnabled(!sound.neuralTtsEnabled);
+        this.updateNeuralTtsButtonUI();
       });
     }
 
@@ -627,22 +691,31 @@ class App {
       });
     }
 
+    const closeSettingsModal = () => {
+      if (this.voicePraiseManager && this.voicePraiseManager.isRecording()) {
+        this.voicePraiseManager.cancelRecording();
+        this.updateVpRecordButtonUI(false, 0);
+      }
+      if (this.settingsModal) {
+        this.settingsModal.classList.add('hidden');
+      }
+    };
+
     // Модальное окно настроек (Язык, звук, экран)
     if (this.btnSettings && this.settingsModal) {
       this.btnSettings.addEventListener('click', () => {
         sound.playLetterClick();
+        this.renderVoicePraisesUI();
         this.settingsModal.classList.remove('hidden');
       });
       this.settingsModal.addEventListener('click', (e) => {
         if (e.target === this.settingsModal) {
-          this.settingsModal.classList.add('hidden');
+          closeSettingsModal();
         }
       });
     }
     if (this.btnCloseSettings && this.settingsModal) {
-      this.btnCloseSettings.addEventListener('click', () => {
-        this.settingsModal.classList.add('hidden');
-      });
+      this.btnCloseSettings.addEventListener('click', closeSettingsModal);
     }
 
     document.querySelectorAll('.theme-pick-btn').forEach(btn => {
@@ -650,6 +723,137 @@ class App {
         this.setProfileTheme(btn.dataset.themeId);
       });
     });
+
+    // Голос родителей (запись и управление похвалами)
+    document.querySelectorAll('.vp-target-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        sound.playLetterClick();
+        this.selectedVpTarget = btn.dataset.vpTarget || 'all';
+        document.querySelectorAll('.vp-target-btn').forEach(b => {
+          b.classList.toggle('active', b === btn);
+        });
+      });
+    });
+
+    const btnVpRecord = document.getElementById('btn-vp-record');
+    const vpLabelInput = document.getElementById('vp-label-input');
+    const vpStatusLine = document.getElementById('vp-status-line');
+
+    const finishRecording = async () => {
+      if (!this.voicePraiseManager || !this.voicePraiseManager.isRecording()) return;
+      const recRes = await this.voicePraiseManager.stopRecording();
+      this.updateVpRecordButtonUI(false, 0);
+      if (!recRes || !recRes.blob) return;
+
+      const isRu = this.currentLang === 'ru';
+      const isPl = this.currentLang === 'pl';
+      const defaultLbl = isRu ? 'Молодец!' : (isPl ? 'Brawo!' : 'Great job!');
+      const label = (vpLabelInput && vpLabelInput.value.trim()) || defaultLbl;
+      const saved = await this.voicePraiseManager.addClip({
+        target: this.selectedVpTarget,
+        label,
+        mimeType: recRes.mimeType,
+        durationMs: recRes.durationMs,
+        blob: recRes.blob
+      });
+
+      if (!saved) {
+        if (vpStatusLine) {
+          vpStatusLine.className = 'vp-status-line is-err';
+          vpStatusLine.textContent = isRu
+            ? 'Достигнут лимит (12 записей)'
+            : (isPl ? 'Osiągnięto limit (12 nagrań)' : 'Limit reached (12 clips)');
+        }
+        return;
+      }
+
+      if (vpLabelInput) vpLabelInput.value = '';
+      sound.playSuccess();
+      this.renderVoicePraisesUI();
+
+      const code = this.syncManager ? this.syncManager.getCode() : '';
+      if (code) {
+        if (vpStatusLine) {
+          vpStatusLine.className = 'vp-status-line';
+          vpStatusLine.textContent = isRu ? '☁️ Сохраняем в семью...' : (isPl ? '☁️ Zapisywanie...' : '☁️ Syncing...');
+        }
+        const uploaded = await this.voicePraiseManager.uploadClip(code, saved);
+        if (vpStatusLine) {
+          vpStatusLine.className = uploaded ? 'vp-status-line is-ok' : 'vp-status-line';
+          vpStatusLine.textContent = uploaded
+            ? (isRu ? '✅ Сохранено и синхронизировано' : (isPl ? '✅ Zapisano i zsynchronizowano' : '✅ Saved & synced'))
+            : (isRu ? '💾 Сохранено на устройстве' : (isPl ? '💾 Zapisano na urządzeniu' : '💾 Saved on this device'));
+        }
+      } else if (vpStatusLine) {
+        vpStatusLine.className = 'vp-status-line is-ok';
+        vpStatusLine.textContent = isRu ? '💾 Запись сохранена!' : (isPl ? '💾 Nagranie zapisane!' : '💾 Clip saved!');
+      }
+    };
+
+    if (btnVpRecord) {
+      btnVpRecord.addEventListener('click', async () => {
+        if (!this.voicePraiseManager) return;
+        const isRu = this.currentLang === 'ru';
+        const isPl = this.currentLang === 'pl';
+
+        if (this.voicePraiseManager.isRecording()) {
+          await finishRecording();
+          return;
+        }
+
+        if (!this.voicePraiseManager.isRecordingSupported()) {
+          if (vpStatusLine) {
+            vpStatusLine.className = 'vp-status-line is-err';
+            vpStatusLine.textContent = isRu
+              ? 'Запись с микрофона недоступна в этом браузере'
+              : (isPl ? 'Nagrywanie z mikrofonu nieobsługiwane' : 'Microphone recording unavailable here');
+          }
+          return;
+        }
+
+        try {
+          sound.stopSpeech();
+          await this.voicePraiseManager.startRecording({
+            maxDurationMs: 6000,
+            onTick: (ms) => this.updateVpRecordButtonUI(true, ms),
+            onAutoStop: () => finishRecording()
+          });
+          this.updateVpRecordButtonUI(true, 0);
+          if (vpStatusLine) {
+            vpStatusLine.className = 'vp-status-line';
+            vpStatusLine.textContent = isRu ? '🔴 Говорите (до 6 сек)...' : (isPl ? '🔴 Mów teraz (maks. 6 s)...' : '🔴 Speak now (up to 6s)...');
+          }
+        } catch (_) {
+          this.updateVpRecordButtonUI(false, 0);
+          if (vpStatusLine) {
+            vpStatusLine.className = 'vp-status-line is-err';
+            vpStatusLine.textContent = isRu ? 'Нет доступа к микрофону' : (isPl ? 'Brak dostępu do mikrofonu' : 'Microphone permission denied');
+          }
+        }
+      });
+    }
+
+    const vpListEl = document.getElementById('vp-clips-list');
+    if (vpListEl) {
+      vpListEl.addEventListener('click', async (e) => {
+        const actionBtn = e.target.closest('button[data-vp-action]');
+        if (!actionBtn || !this.voicePraiseManager) return;
+        const action = actionBtn.dataset.vpAction;
+        const clipId = actionBtn.dataset.vpId;
+        if (!clipId) return;
+        if (action === 'play') {
+          const clip = this.voicePraiseManager.getClipById(clipId);
+          if (clip && clip.blob) {
+            await sound.playAudioBlob(clip.blob);
+          }
+        } else if (action === 'delete') {
+          sound.playLetterClick();
+          const code = this.syncManager ? this.syncManager.getCode() : '';
+          await this.voicePraiseManager.deleteClip(clipId, code);
+          this.renderVoicePraisesUI();
+        }
+      });
+    }
 
     // Облачная синхронизация семьи
     const btnSyncCreate = document.getElementById('btn-sync-create');
@@ -663,7 +867,10 @@ class App {
       btnSyncCreate.addEventListener('click', async () => {
         sound.playLetterClick();
         const res = await this.syncManager.createFamily();
-        if (res.ok) sound.playSuccess();
+        if (res.ok) {
+          sound.playSuccess();
+          this.voicePraiseManager.syncWithServer(res.code).then(() => this.renderVoicePraisesUI());
+        }
       });
     }
 
@@ -674,6 +881,7 @@ class App {
       if (res.ok) {
         syncCodeInput.value = '';
         sound.playSuccess();
+        this.voicePraiseManager.syncWithServer(res.code).then(() => this.renderVoicePraisesUI());
       }
     };
 
@@ -690,7 +898,13 @@ class App {
       btnSyncNow.addEventListener('click', async () => {
         sound.playLetterClick();
         const res = await this.syncManager.syncNow({ interactive: true });
-        if (res.ok) sound.playSuccess();
+        if (res.ok) {
+          sound.playSuccess();
+          const code = this.syncManager.getCode();
+          if (code) {
+            this.voicePraiseManager.syncWithServer(code).then(() => this.renderVoicePraisesUI());
+          }
+        }
       });
     }
 
@@ -801,7 +1015,7 @@ class App {
       });
     }
 
-    // Уровень сложности активного профиля
+    // Уровень сложности и скорость озвучки активного профиля
     const btnProfileDiffEasy = document.getElementById('btn-profile-diff-easy');
     const btnProfileDiffHard = document.getElementById('btn-profile-diff-hard');
     if (btnProfileDiffEasy) {
@@ -810,6 +1024,9 @@ class App {
     if (btnProfileDiffHard) {
       btnProfileDiffHard.addEventListener('click', () => this.setProfileDifficulty('hard'));
     }
+    document.querySelectorAll('.profile-speed-btn').forEach(btn => {
+      btn.addEventListener('click', () => this.setProfileSpeechRate(btn.dataset.speechRate));
+    });
 
     // Кнопки выбора профиля
     const btnSelectP1 = document.getElementById('select-player1');
@@ -965,6 +1182,101 @@ class App {
     this.btnSound.textContent = enabled
       ? (isRu ? '🔊 Звук вкл.' : (isPl ? '🔊 Dźwięk wł.' : '🔊 Sound ON'))
       : (isRu ? '🔇 Звук выкл.' : (isPl ? '🔇 Dźwięk wył.' : '🔇 Sound OFF'));
+    this.updateNeuralTtsButtonUI();
+  }
+
+  updateNeuralTtsButtonUI(enabled = sound.neuralTtsEnabled) {
+    if (!this.btnNeuralTts) return;
+    const isRu = this.currentLang === 'ru';
+    const isPl = this.currentLang === 'pl';
+    this.btnNeuralTts.classList.toggle('is-active', Boolean(enabled));
+    this.btnNeuralTts.textContent = enabled
+      ? (isRu ? '✨ Живой голос: вкл.' : (isPl ? '✨ Żywy głos: wł.' : '✨ Natural voice: ON'))
+      : (isRu ? '✨ Живой голос: выкл.' : (isPl ? '✨ Żywy głos: wył.' : '✨ Natural voice: OFF'));
+  }
+
+  updateVpRecordButtonUI(recording, elapsedMs = 0) {
+    const btn = document.getElementById('btn-vp-record');
+    if (!btn) return;
+    const isRu = this.currentLang === 'ru';
+    const isPl = this.currentLang === 'pl';
+    btn.classList.toggle('recording', Boolean(recording));
+    if (recording) {
+      const sec = (elapsedMs / 1000).toFixed(1);
+      btn.textContent = isRu ? `⏹ Стоп (${sec}с)` : (isPl ? `⏹ Stop (${sec}s)` : `⏹ Stop (${sec}s)`);
+    } else {
+      btn.textContent = isRu ? '🎙️ Записать' : (isPl ? '🎙️ Nagraj' : '🎙️ Record');
+    }
+  }
+
+  renderVoicePraisesUI() {
+    const listEl = document.getElementById('vp-clips-list');
+    if (!listEl || !this.voicePraiseManager) return;
+    const isRu = this.currentLang === 'ru';
+    const isPl = this.currentLang === 'pl';
+    const clips = this.voicePraiseManager.listClips();
+    listEl.innerHTML = '';
+
+    if (clips.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'vp-clip-empty';
+      empty.textContent = isRu
+        ? 'Пока нет записей — нажмите «Записать»!'
+        : (isPl ? 'Brak nagrań — kliknij „Nagraj”!' : 'No recordings yet — tap Record!');
+      listEl.appendChild(empty);
+      return;
+    }
+
+    for (const clip of clips) {
+      const row = document.createElement('div');
+      row.className = 'vp-clip-item';
+
+      const info = document.createElement('div');
+      info.className = 'vp-clip-info';
+
+      const lbl = document.createElement('span');
+      lbl.className = 'vp-clip-label';
+      lbl.textContent = clip.label;
+
+      const meta = document.createElement('span');
+      meta.className = 'vp-clip-meta';
+      const targetName = clip.target === 'all'
+        ? (isRu ? '👨‍👩‍👦 Обоим' : (isPl ? '👨‍👩‍👦 Dla obu' : '👨‍👩‍👦 Both'))
+        : (this.profiles && this.profiles[clip.target]
+          ? `${this.profiles[clip.target].avatar} ${this.profiles[clip.target].name}`
+          : clip.target);
+      const sec = ((clip.durationMs || 1500) / 1000).toFixed(1);
+      meta.textContent = `${targetName} · ${sec}${isRu ? 'с' : 's'}`;
+
+      info.appendChild(lbl);
+      info.appendChild(meta);
+
+      const actions = document.createElement('div');
+      actions.className = 'vp-clip-actions';
+
+      const playBtn = document.createElement('button');
+      playBtn.type = 'button';
+      playBtn.className = 'vp-clip-btn';
+      playBtn.dataset.vpAction = 'play';
+      playBtn.dataset.vpId = clip.id;
+      playBtn.title = isRu ? 'Послушать' : (isPl ? 'Odtwórz' : 'Play');
+      playBtn.textContent = '▶️';
+
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'vp-clip-btn';
+      delBtn.dataset.vpAction = 'delete';
+      delBtn.dataset.vpId = clip.id;
+      delBtn.title = isRu ? 'Удалить' : (isPl ? 'Usuń' : 'Delete');
+      delBtn.textContent = '🗑️';
+
+      actions.appendChild(playBtn);
+      actions.appendChild(delBtn);
+
+      row.appendChild(info);
+      row.appendChild(actions);
+      listEl.appendChild(row);
+    }
   }
 
   updateFooterHint() {
@@ -1204,6 +1516,39 @@ class App {
     if (diffHardBtn) {
       diffHardBtn.textContent = isRu ? '🚀 Мастер (5+)' : (isPl ? '🚀 Mistrz (5+)' : '🚀 Master (5+)');
     }
+    const speedLabel = document.getElementById('profile-speed-label');
+    if (speedLabel) {
+      speedLabel.textContent = isRu ? 'Скорость озвучки:' : (isPl ? 'Prędkość mowy:' : 'Speech speed:');
+    }
+    const speedSlow = document.getElementById('btn-profile-speed-slow');
+    const speedNormal = document.getElementById('btn-profile-speed-normal');
+    const speedFast = document.getElementById('btn-profile-speed-fast');
+    if (speedSlow) speedSlow.textContent = isRu ? '🐢 Медленно' : (isPl ? '🐢 Wolno' : '🐢 Slow');
+    if (speedNormal) speedNormal.textContent = isRu ? '🙂 Обычно' : (isPl ? '🙂 Normalnie' : '🙂 Normal');
+    if (speedFast) speedFast.textContent = isRu ? '⚡ Бодро' : (isPl ? '⚡ Szybko' : '⚡ Lively');
+
+    const vpSectionLbl = document.getElementById('settings-vp-label');
+    if (vpSectionLbl) {
+      vpSectionLbl.textContent = isRu ? '🎤 Голос родителей (похвалы):' : (isPl ? '🎤 Głos rodziców (pochwały):' : '🎤 Parent voice praises:');
+    }
+    const vpHint = document.getElementById('vp-hint-text');
+    if (vpHint) {
+      vpHint.textContent = isRu
+        ? 'Запишите похвалу своим голосом — ребёнок услышит её за победы!'
+        : (isPl ? 'Nagraj pochwałę swoim głosem — dziecko usłyszy ją za sukcesy!' : 'Record praise in your voice — kids hear it when they win!');
+    }
+    const vpAll = document.getElementById('vp-target-all');
+    if (vpAll) {
+      vpAll.textContent = isRu ? '👨‍👩‍👦 Обоим' : (isPl ? '👨‍👩‍👦 Dla obu' : '👨‍👩‍👦 Both');
+    }
+    const vpInput = document.getElementById('vp-label-input');
+    if (vpInput) {
+      vpInput.placeholder = isRu ? 'Название (напр. Умница!)' : (isPl ? 'Nazwa (np. Brawo!)' : 'Title (e.g. Well done!)');
+    }
+    if (!this.voicePraiseManager || !this.voicePraiseManager.isRecording()) {
+      this.updateVpRecordButtonUI(false, 0);
+    }
+    this.renderVoicePraisesUI();
     const avLabel = document.getElementById('profile-avatars-label');
     if (avLabel) {
       avLabel.textContent = isRu 
@@ -1258,13 +1603,22 @@ class App {
     this.starCountEl.textContent = this.stars;
   }
 
-  speakPraise() {
+  speakPraise({ preferParentVoiceOnly = false } = {}) {
     if (this.praiseTimer) clearTimeout(this.praiseTimer);
     const phrases = PRAISE_PHRASES[this.currentLang];
     const phrase = phrases[Math.floor(Math.random() * phrases.length)];
-    this.praiseTimer = setTimeout(() => {
+    this.praiseTimer = setTimeout(async () => {
       this.praiseTimer = null;
-      sound.speakPhrase(phrase, this.currentLang);
+      if (this.voicePraiseManager) {
+        const clip = this.voicePraiseManager.pickRandomClip(this.activePlayerId);
+        if (clip && clip.blob) {
+          const played = await sound.playAudioBlob(clip.blob);
+          if (played) return;
+        }
+      }
+      if (!preferParentVoiceOnly) {
+        sound.speakPhrase(phrase, this.currentLang);
+      }
     }, 1100);
   }
 

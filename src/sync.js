@@ -6,7 +6,7 @@ const LANGS = ['ru', 'pl', 'en'];
 const PLAYERS = ['player1', 'player2'];
 const REMOTE_API_ORIGIN = 'https://slovo-dom.duckdns.org';
 
-function resolveApiBase() {
+export function resolveApiBase() {
   if (typeof location === 'undefined') return '';
   if (location.hostname.endsWith('.github.io')) {
     return REMOTE_API_ORIGIN;

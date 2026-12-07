@@ -44,6 +44,18 @@ sudo bash setup-ubuntu.sh slovo-dom.duckdns.org
 sudo git -C /opt/reading-game pull && sudo systemctl restart slovo
 ```
 
+Если обновляетесь на этап 2 (нейронная озвучка `edge-tts`):
+
+```bash
+sudo apt-get update && sudo apt-get install -y python3-venv && \
+sudo git -C /opt/reading-game pull && \
+sudo python3 -m venv /opt/reading-game/.venv && \
+sudo /opt/reading-game/.venv/bin/pip install --no-cache-dir --upgrade pip edge-tts && \
+sudo cp /opt/reading-game/deploy/slovo.service /etc/systemd/system/slovo.service && \
+sudo systemctl daemon-reload && sudo systemctl restart slovo && \
+curl -s http://127.0.0.1:3000/api/health
+```
+
 ## Полезные команды диагностики
 
 ```bash

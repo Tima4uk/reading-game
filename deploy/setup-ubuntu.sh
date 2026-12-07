@@ -14,7 +14,7 @@ BACKUP_DIR="/var/backups/reading-game"
 
 echo "==> 1. Установка базовых пакетов..."
 apt-get update
-apt-get install -y curl git sqlite3 ufw ca-certificates gnupg debian-keyring debian-archive-keyring apt-transport-https
+apt-get install -y curl git sqlite3 ufw ca-certificates gnupg debian-keyring debian-archive-keyring apt-transport-https python3-venv
 
 echo "==> 2. Проверка Node.js (>= 22 для node:sqlite)..."
 NEED_NODE=1
@@ -66,8 +66,14 @@ else
   git clone "${REPO_URL}" "${APP_DIR}"
 fi
 
+echo "==> 4b. Настройка нейронной озвучки (edge-tts в ${APP_DIR}/.venv)..."
+if [ ! -x "${APP_DIR}/.venv/bin/edge-tts" ]; then
+  python3 -m venv "${APP_DIR}/.venv"
+  "${APP_DIR}/.venv/bin/pip" install --no-cache-dir --upgrade pip edge-tts
+fi
+
 echo "==> 5. Настройка директорий данных и ежедневного бэкапа SQLite..."
-mkdir -p "${DATA_DIR}" "${BACKUP_DIR}"
+mkdir -p "${DATA_DIR}" "${DATA_DIR}/tts-cache" "${BACKUP_DIR}"
 chown -R www-data:www-data "${DATA_DIR}"
 
 cat << 'EOF' > /etc/cron.daily/reading-game-backup

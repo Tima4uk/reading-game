@@ -2,6 +2,8 @@ import http from 'http';
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
+import crypto from 'crypto';
+import { execFile } from 'child_process';
 import { fileURLToPath } from 'url';
 import { DatabaseSync } from 'node:sqlite';
 
@@ -12,9 +14,14 @@ const HOST = process.env.HOST || '0.0.0.0';
 const PORT = Number(process.env.PORT) || 3000;
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 const DB_PATH = process.env.DB_PATH || path.join(DATA_DIR, 'slovo.db');
+const TTS_CACHE_DIR = path.join(DATA_DIR, 'tts-cache');
 const MAX_BODY_BYTES = 256 * 1024;
+const MAX_PRAISE_BODY_BYTES = 512 * 1024;
+const MAX_PRAISE_BASE64_LEN = 380 * 1024;
+const MAX_VOICE_PRAISES_PER_FAMILY = 12;
 
 fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
+fs.mkdirSync(TTS_CACHE_DIR, { recursive: true });
 
 const db = new DatabaseSync(DB_PATH);
 db.exec(`
@@ -27,6 +34,17 @@ db.exec(`
     updated_at INTEGER NOT NULL,
     created_at INTEGER NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS voice_praises (
+    id TEXT PRIMARY KEY,
+    family_code TEXT NOT NULL,
+    target TEXT NOT NULL,
+    label TEXT NOT NULL,
+    mime_type TEXT NOT NULL,
+    duration_ms INTEGER NOT NULL,
+    audio_base64 TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_voice_praises_family ON voice_praises(family_code);
 `);
 
 const stmtFindFamily = db.prepare('SELECT payload_json, updated_at FROM families WHERE code = ?');
@@ -41,13 +59,86 @@ const stmtUpsertFamily = db.prepare(`
     payload_json = excluded.payload_json,
     updated_at = excluded.updated_at
 `);
+const stmtListVoicePraises = db.prepare(
+  'SELECT id, target, label, mime_type, duration_ms, created_at FROM voice_praises WHERE family_code = ? ORDER BY created_at DESC'
+);
+const stmtGetVoicePraise = db.prepare(
+  'SELECT id, target, label, mime_type, duration_ms, audio_base64, created_at FROM voice_praises WHERE id = ? AND family_code = ?'
+);
+const stmtCountVoicePraises = db.prepare('SELECT COUNT(*) AS cnt FROM voice_praises WHERE family_code = ?');
+const stmtUpsertVoicePraise = db.prepare(`
+  INSERT INTO voice_praises (id, family_code, target, label, mime_type, duration_ms, audio_base64, created_at)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  ON CONFLICT(id) DO UPDATE SET
+    target = excluded.target,
+    label = excluded.label,
+    mime_type = excluded.mime_type,
+    duration_ms = excluded.duration_ms,
+    audio_base64 = excluded.audio_base64
+  WHERE voice_praises.family_code = excluded.family_code
+`);
+const stmtDeleteVoicePraise = db.prepare('DELETE FROM voice_praises WHERE id = ? AND family_code = ?');
 
 const CODE_PREFIXES = ['KOT', 'LIS', 'SOWA', 'MIS', 'TYGR', 'LEW', 'GWIAZDA', 'RAKETA', 'SLONCE', 'SMOK'];
 const CODE_REGEX = /^[A-Z0-9-]{4,16}$/;
+const CLIP_ID_REGEX = /^[a-zA-Z0-9_-]{6,64}$/;
 const ALLOWED_LANGS = new Set(['ru', 'pl', 'en']);
 const ALLOWED_DIFFS = new Set(['easy', 'hard']);
 const ALLOWED_MODES = new Set(['letters', 'reading', 'words', 'translate']);
 const ALLOWED_THEMES = new Set(['day', 'forest', 'cozy', 'space']);
+const ALLOWED_SPEECH_RATES = new Set([0.85, 1, 1.1]);
+const ALLOWED_PRAISE_TARGETS = new Set(['all', 'player1', 'player2']);
+const ALLOWED_AUDIO_MIME_BASES = new Set([
+  'audio/webm', 'audio/mp4', 'audio/ogg', 'audio/mpeg', 'audio/wav', 'audio/x-m4a'
+]);
+const TTS_VOICES = {
+  ru: process.env.TTS_VOICE_RU || 'ru-RU-SvetlanaNeural',
+  pl: process.env.TTS_VOICE_PL || 'pl-PL-ZofiaNeural',
+  en: process.env.TTS_VOICE_EN || 'en-US-AriaNeural'
+};
+
+function resolveEdgeTtsBin() {
+  if (process.env.EDGE_TTS_BIN) return process.env.EDGE_TTS_BIN;
+  const venvBin = '/opt/reading-game/.venv/bin/edge-tts';
+  if (fs.existsSync(venvBin)) return venvBin;
+  return 'edge-tts';
+}
+
+const EDGE_TTS_BIN = resolveEdgeTtsBin();
+let edgeTtsAvailableCache = null;
+let ttsBinaryMissing = false;
+const ttsInFlight = new Map();
+
+function isEdgeTtsAvailable() {
+  if (ttsBinaryMissing) return false;
+  if (edgeTtsAvailableCache !== null) return edgeTtsAvailableCache;
+  try {
+    if (EDGE_TTS_BIN.includes('/') || EDGE_TTS_BIN.includes('\\')) {
+      edgeTtsAvailableCache = fs.existsSync(EDGE_TTS_BIN);
+      return edgeTtsAvailableCache;
+    }
+    const pathEnv = String(process.env.PATH || '');
+    const dirs = pathEnv.split(path.delimiter).filter(Boolean);
+    const exts = process.platform === 'win32'
+      ? (process.env.PATHEXT || '.EXE;.CMD;.BAT;.COM').split(';').filter(Boolean)
+      : [''];
+    for (const dir of dirs) {
+      for (const ext of exts) {
+        const candidate = path.join(dir, EDGE_TTS_BIN + ext);
+        if (fs.existsSync(candidate)) {
+          edgeTtsAvailableCache = true;
+          return true;
+        }
+      }
+    }
+  } catch (_) {}
+  edgeTtsAvailableCache = false;
+  return false;
+}
+
+function isValidClipId(id) {
+  return typeof id === 'string' && CLIP_ID_REGEX.test(id);
+}
 
 function normalizeCode(raw) {
   return String(raw || '').trim().toUpperCase().replace(/\s+/g, '-');
@@ -108,6 +199,8 @@ function sanitizeProfile(raw, id) {
   const difficulty = ALLOWED_DIFFS.has(src.difficulty) ? src.difficulty : 'easy';
   const lastMode = ALLOWED_MODES.has(src.lastMode) ? src.lastMode : 'words';
   const theme = ALLOWED_THEMES.has(src.theme) ? src.theme : 'day';
+  const srRaw = Number(src.speechRate);
+  const speechRate = ALLOWED_SPEECH_RATES.has(srRaw) ? srRaw : 1;
   const updatedRaw = Number(src.updatedAt);
   const updatedAt = Number.isFinite(updatedRaw) && updatedRaw > 0 ? Math.floor(updatedRaw) : 0;
 
@@ -121,6 +214,7 @@ function sanitizeProfile(raw, id) {
     difficulty,
     lastMode,
     theme,
+    speechRate,
     updatedAt
   };
 }
@@ -136,7 +230,8 @@ function isEffectivelyEmpty(p, id) {
     && isDefaultAvatar
     && p.lang === 'ru'
     && p.difficulty === 'easy'
-    && p.theme === 'day';
+    && p.theme === 'day'
+    && (p.speechRate === undefined || p.speechRate === 1);
 }
 
 function mergeProfileWithWinner(existingRaw, incomingRaw, id) {
@@ -362,7 +457,7 @@ function getCorsHeaders(req) {
   if (!isAllowedOrigin(origin)) return {};
   return {
     'Access-Control-Allow-Origin': origin,
-    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+    'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type',
     'Vary': 'Origin'
   };
@@ -377,7 +472,7 @@ function sendJson(res, statusCode, payload, req = null) {
   res.end(JSON.stringify(payload));
 }
 
-function readJsonBody(req) {
+function readJsonBody(req, maxBytes = MAX_BODY_BYTES) {
   return new Promise((resolve, reject) => {
     const chunks = [];
     let total = 0;
@@ -386,7 +481,7 @@ function readJsonBody(req) {
     req.on('data', (chunk) => {
       if (settled) return;
       total += chunk.length;
-      if (total > MAX_BODY_BYTES) {
+      if (total > maxBytes) {
         settled = true;
         const err = new Error('PAYLOAD_TOO_LARGE');
         err.statusCode = 413;
@@ -471,7 +566,214 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (pathname === '/api/health' && req.method === 'GET') {
-      sendJson(res, 200, { ok: true, status: 'ok', time: Date.now() }, req);
+      sendJson(res, 200, { ok: true, status: 'ok', ttsReady: isEdgeTtsAvailable(), time: Date.now() }, req);
+      return;
+    }
+
+    if (pathname === '/api/tts' && req.method === 'GET') {
+      const langParam = String(urlObj.searchParams.get('lang') || 'ru').trim().toLowerCase();
+      const lang = ALLOWED_LANGS.has(langParam) ? langParam : 'ru';
+      const rawText = String(urlObj.searchParams.get('text') || '');
+      // Убираем комбинируемое ударение (U+0301): в ru-RU-SvetlanaNeural оно даёт искажения
+      const cleanText = rawText.replace(/\u0301/g, '').replace(/\s+/g, ' ').trim();
+      if (!cleanText || cleanText.length > 280) {
+        sendJson(res, 400, { ok: false, error: 'INVALID_TEXT' }, req);
+        return;
+      }
+
+      const voice = TTS_VOICES[lang] || TTS_VOICES.ru;
+      const hash = crypto.createHash('sha256').update(`${voice}|${cleanText}`).digest('hex');
+      const langCacheDir = path.join(TTS_CACHE_DIR, lang);
+      const cachePath = path.join(langCacheDir, `${hash}.mp3`);
+
+      const sendMp3 = (buf) => {
+        res.writeHead(200, {
+          'Content-Type': 'audio/mpeg',
+          'Content-Length': buf.length,
+          'Cache-Control': 'public, max-age=31536000, immutable',
+          ...getCorsHeaders(req)
+        });
+        res.end(buf);
+      };
+
+      try {
+        if (fs.existsSync(cachePath)) {
+          const stat = fs.statSync(cachePath);
+          if (stat.isFile() && stat.size > 0) {
+            sendMp3(fs.readFileSync(cachePath));
+            return;
+          }
+        }
+      } catch (_) {}
+
+      if (!isEdgeTtsAvailable()) {
+        sendJson(res, 503, { ok: false, error: 'TTS_UNAVAILABLE' }, req);
+        return;
+      }
+
+      const cacheKey = `${lang}|${hash}`;
+      let synthPromise = ttsInFlight.get(cacheKey);
+      if (!synthPromise) {
+        synthPromise = (async () => {
+          fs.mkdirSync(langCacheDir, { recursive: true });
+          const tmpPath = `${cachePath}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 7)}.tmp`;
+          try {
+            await new Promise((resolve, reject) => {
+              execFile(
+                EDGE_TTS_BIN,
+                ['--voice', voice, `--text=${cleanText}`, '--write-media', tmpPath],
+                { timeout: 15000, windowsHide: true },
+                (err) => {
+                  if (err) reject(err);
+                  else resolve();
+                }
+              );
+            });
+            const stat = fs.statSync(tmpPath);
+            if (!stat.isFile() || stat.size === 0) {
+              throw new Error('EMPTY_TTS_OUTPUT');
+            }
+            fs.renameSync(tmpPath, cachePath);
+            return fs.readFileSync(cachePath);
+          } catch (err) {
+            try {
+              if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
+            } catch (_) {}
+            if (err && err.code === 'ENOENT') {
+              ttsBinaryMissing = true;
+            }
+            throw err;
+          } finally {
+            ttsInFlight.delete(cacheKey);
+          }
+        })();
+        ttsInFlight.set(cacheKey, synthPromise);
+      }
+
+      try {
+        const audioBuf = await synthPromise;
+        sendMp3(audioBuf);
+      } catch (_) {
+        sendJson(res, 503, { ok: false, error: 'TTS_UNAVAILABLE' }, req);
+      }
+      return;
+    }
+
+    if (pathname === '/api/voice-praise' && req.method === 'GET') {
+      const code = normalizeCode(urlObj.searchParams.get('code'));
+      if (!isValidCode(code)) {
+        sendJson(res, 400, { ok: false, error: 'INVALID_CODE' }, req);
+        return;
+      }
+      if (!stmtExistsFamily.get(code)) {
+        sendJson(res, 404, { ok: false, error: 'NOT_FOUND' }, req);
+        return;
+      }
+      const rows = stmtListVoicePraises.all(code);
+      sendJson(res, 200, {
+        ok: true,
+        clips: rows.map((r) => ({
+          id: r.id,
+          target: r.target,
+          label: r.label,
+          mimeType: r.mime_type,
+          durationMs: r.duration_ms,
+          createdAt: r.created_at
+        }))
+      }, req);
+      return;
+    }
+
+    const vpItemMatch = pathname.match(/^\/api\/voice-praise\/([a-zA-Z0-9_-]{6,64})$/);
+    if (vpItemMatch && req.method === 'GET') {
+      const clipId = vpItemMatch[1];
+      const code = normalizeCode(urlObj.searchParams.get('code'));
+      if (!isValidCode(code)) {
+        sendJson(res, 400, { ok: false, error: 'INVALID_CODE' }, req);
+        return;
+      }
+      const row = stmtGetVoicePraise.get(clipId, code);
+      if (!row) {
+        sendJson(res, 404, { ok: false, error: 'NOT_FOUND' }, req);
+        return;
+      }
+      sendJson(res, 200, {
+        ok: true,
+        clip: {
+          id: row.id,
+          target: row.target,
+          label: row.label,
+          mimeType: row.mime_type,
+          durationMs: row.duration_ms,
+          createdAt: row.created_at,
+          audioBase64: row.audio_base64
+        }
+      }, req);
+      return;
+    }
+
+    if (pathname === '/api/voice-praise' && req.method === 'POST') {
+      const body = await readJsonBody(req, MAX_PRAISE_BODY_BYTES);
+      const code = normalizeCode(body.code);
+      if (!isValidCode(code)) {
+        sendJson(res, 400, { ok: false, error: 'INVALID_CODE' }, req);
+        return;
+      }
+      if (!stmtExistsFamily.get(code)) {
+        sendJson(res, 404, { ok: false, error: 'NOT_FOUND' }, req);
+        return;
+      }
+
+      const id = isValidClipId(body.id)
+        ? body.id
+        : `vp_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
+      const target = ALLOWED_PRAISE_TARGETS.has(body.target) ? body.target : 'all';
+      const label = typeof body.label === 'string' && body.label.trim()
+        ? body.label.trim().slice(0, 40)
+        : 'Похвала';
+      const mimeTypeRaw = typeof body.mimeType === 'string' ? body.mimeType.trim().slice(0, 64) : '';
+      const mimeBase = mimeTypeRaw.split(';')[0].trim().toLowerCase();
+      if (!ALLOWED_AUDIO_MIME_BASES.has(mimeBase)) {
+        sendJson(res, 400, { ok: false, error: 'INVALID_MIME' }, req);
+        return;
+      }
+      const durNum = Number(body.durationMs);
+      const durationMs = Number.isFinite(durNum) ? Math.min(10000, Math.max(200, Math.floor(durNum))) : 2000;
+      const audioBase64 = typeof body.audioBase64 === 'string' ? body.audioBase64.replace(/\s+/g, '') : '';
+      if (!audioBase64 || audioBase64.length > MAX_PRAISE_BASE64_LEN || !/^[A-Za-z0-9+/=]+$/.test(audioBase64)) {
+        sendJson(res, 400, { ok: false, error: 'INVALID_AUDIO' }, req);
+        return;
+      }
+
+      const existing = stmtGetVoicePraise.get(id, code);
+      if (!existing) {
+        const countRow = stmtCountVoicePraises.get(code);
+        if (countRow && countRow.cnt >= MAX_VOICE_PRAISES_PER_FAMILY) {
+          sendJson(res, 400, { ok: false, error: 'LIMIT_REACHED' }, req);
+          return;
+        }
+      }
+
+      const createdAt = existing
+        ? existing.created_at
+        : (Number.isFinite(Number(body.createdAt)) && Number(body.createdAt) > 0 ? Math.floor(Number(body.createdAt)) : Date.now());
+      stmtUpsertVoicePraise.run(id, code, target, label, mimeTypeRaw, durationMs, audioBase64, createdAt);
+      sendJson(res, 200, {
+        ok: true,
+        clip: { id, target, label, mimeType: mimeTypeRaw, durationMs, createdAt }
+      }, req);
+      return;
+    }
+
+    if (vpItemMatch && req.method === 'DELETE') {
+      const clipId = vpItemMatch[1];
+      const code = normalizeCode(urlObj.searchParams.get('code'));
+      if (!isValidCode(code)) {
+        sendJson(res, 400, { ok: false, error: 'INVALID_CODE' }, req);
+        return;
+      }
+      const info = stmtDeleteVoicePraise.run(clipId, code);
+      sendJson(res, 200, { ok: true, deleted: info.changes > 0 }, req);
       return;
     }
 

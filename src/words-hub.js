@@ -1,9 +1,9 @@
 // Раздел «Слова»: Сетка слов, Собери слово, Барабан слов, Прочитай сам, Рифмы и Лишнее слово
-import { sound } from './audio.js?v=39';
-import { WordSearchGame } from './word-search.js?v=39';
-import { WordBuilderGame } from './word-builder.js?v=39';
-import { WordLogicGame } from './word-logic.js?v=39';
-import { PracticeLabGame } from './practice-lab.js?v=39';
+import { sound } from './audio.js?v=40';
+import { WordSearchGame } from './word-search.js?v=40';
+import { WordBuilderGame } from './word-builder.js?v=40';
+import { WordLogicGame } from './word-logic.js?v=40';
+import { PracticeLabGame } from './practice-lab.js?v=40';
 
 export class WordsHubGame {
   constructor(options = {}) {

@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Comfortaa:wght@700&family=Nunito:wght@600;700;800;900&family=Playwrite+PL:wght@400&family=Playwrite+US+Trad:wght@400&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=39">
+  <link rel="stylesheet" href="style.css?v=40">
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>✨</text></svg>">
 </head>
@@ -140,6 +140,12 @@
           <button class="profile-diff-btn active" id="btn-profile-diff-easy" data-diff="easy">🐣 Лёгкий (3–4)</button>
           <button class="profile-diff-btn" id="btn-profile-diff-hard" data-diff="hard">🚀 Мастер (5+)</button>
         </div>
+        <div class="profile-avatars-label" id="profile-speed-label">Скорость озвучки:</div>
+        <div class="profile-speed-row">
+          <button type="button" class="profile-speed-btn" id="btn-profile-speed-slow" data-speech-rate="0.85">🐢 Медленно</button>
+          <button type="button" class="profile-speed-btn active" id="btn-profile-speed-normal" data-speech-rate="1">🙂 Обычно</button>
+          <button type="button" class="profile-speed-btn" id="btn-profile-speed-fast" data-speech-rate="1.1">⚡ Бодро</button>
+        </div>
         <div class="profile-avatars-label" id="profile-avatars-label">Выбери значок:</div>
         <div class="profile-avatars-grid">
           <button class="avatar-pick-btn" data-avatar="👦">👦</button>
@@ -224,7 +230,26 @@
         <div class="settings-label" id="settings-controls-label">Звук и экран:</div>
         <div class="settings-actions-row">
           <button class="settings-action-btn" id="btn-sound" title="Вкл / Выкл звук">🔊 Звук вкл.</button>
+          <button type="button" class="settings-action-btn" id="btn-neural-tts" title="Живой голос">✨ Живой голос: вкл.</button>
           <button class="settings-action-btn" id="btn-fullscreen" title="На весь экран">⛶ Полный экран</button>
+        </div>
+      </div>
+
+      <div class="settings-section" id="voice-praise-section">
+        <div class="settings-label" id="settings-vp-label">🎤 Голос родителей (похвалы):</div>
+        <div class="vp-panel">
+          <p class="vp-hint" id="vp-hint-text">Запишите похвалу своим голосом — ребёнок услышит её за победы!</p>
+          <div class="vp-target-row">
+            <button type="button" class="vp-target-btn active" id="vp-target-all" data-vp-target="all">👨‍👩‍👦 Обоим</button>
+            <button type="button" class="vp-target-btn" id="vp-target-p1" data-vp-target="player1">👦 Игрок 1</button>
+            <button type="button" class="vp-target-btn" id="vp-target-p2" data-vp-target="player2">🦁 Игрок 2</button>
+          </div>
+          <div class="vp-record-row">
+            <input type="text" id="vp-label-input" class="vp-label-input" maxlength="28" placeholder="Название (напр. Умница!)" />
+            <button type="button" class="vp-record-btn" id="btn-vp-record">🎙️ Записать</button>
+          </div>
+          <div class="vp-status-line" id="vp-status-line"></div>
+          <div class="vp-clips-list" id="vp-clips-list"></div>
         </div>
       </div>
 
@@ -266,6 +291,6 @@
     </div>
   </div>
 
-  <script type="module" src="src/app.js?v=39"></script>
+  <script type="module" src="src/app.js?v=40"></script>
 </body>
 </html>

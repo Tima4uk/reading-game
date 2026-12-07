@@ -1,19 +1,21 @@
 // Service Worker для офлайн-работы PWA «Словознайка»
-const CACHE_NAME = 'slovo-pwa-v39';
+const CACHE_NAME = 'slovo-pwa-v40';
+const TTS_CACHE_NAME = 'slovo-tts-v1';
 
 const PRECACHE_URLS = [
   './',
   './index.html',
-  './style.css?v=39',
+  './style.css?v=40',
   './manifest.json',
-  './assets/fonts/MiamaNuevaMedium.ttf?v=39',
-  './src/app.js?v=39',
-  './src/sync.js?v=39',
-  './src/audio.js?v=39',
-  './src/letter-tracer.js?v=39',
-  './src/practice-lab.js?v=39',
-  './src/kocham-czytac.js?v=39',
-  './src/after-primer.js?v=39'
+  './assets/fonts/MiamaNuevaMedium.ttf?v=40',
+  './src/app.js?v=40',
+  './src/sync.js?v=40',
+  './src/audio.js?v=40',
+  './src/voice-praise.js?v=40',
+  './src/letter-tracer.js?v=40',
+  './src/practice-lab.js?v=40',
+  './src/kocham-czytac.js?v=40',
+  './src/after-primer.js?v=40'
 ];
 
 self.addEventListener('install', (event) => {
@@ -29,7 +31,11 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(
+        keys
+          .filter((k) => k !== CACHE_NAME && k !== TTS_CACHE_NAME)
+          .map((k) => caches.delete(k))
+      ))
       .then(() => self.clients.claim())
   );
 });
@@ -41,7 +47,23 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
 
-  // API-запросы синхронизации никогда не кэшируем (в том числе кросс-доменные к VPS)
+  // Нейронная озвучка (/api/tts): Cache-First для мгновенного повтора и работы в офлайне
+  if (url.pathname === '/api/tts') {
+    event.respondWith(
+      caches.open(TTS_CACHE_NAME).then(async (cache) => {
+        const cached = await cache.match(req);
+        if (cached) return cached;
+        const netRes = await fetch(req);
+        if (netRes && netRes.status === 200) {
+          cache.put(req, netRes.clone());
+        }
+        return netRes;
+      })
+    );
+    return;
+  }
+
+  // Остальные API-запросы (синхронизация, голосовые похвалы) никогда не кэшируем
   if (url.pathname.startsWith('/api/')) {
     return;
   }
