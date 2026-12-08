@@ -8,9 +8,9 @@
 // Направления: EN<->RU, PL<->RU, EN<->PL
 // Сложность: Легкий (базовая лексика) и Мастер (продвинутые слова и фразы)
 
-import { TRANSLATIONS_DATA, RUSSIAN_ALPHABET, POLISH_ALPHABET, ENGLISH_ALPHABET, shuffleArray } from './data.js?v=42';
-import { sound } from './audio.js?v=42';
-import { recordAttempt, pickSmartCandidate, getCustomTranslations } from './learning-store.js?v=42';
+import { TRANSLATIONS_DATA, RUSSIAN_ALPHABET, POLISH_ALPHABET, ENGLISH_ALPHABET, shuffleArray } from './data.js?v=43';
+import { sound } from './audio.js?v=43';
+import { recordAttempt, pickSmartCandidate, getCustomTranslations } from './learning-store.js?v=43';
 
 export class WordTranslateGame {
   constructor(options = {}) {
@@ -94,6 +94,11 @@ export class WordTranslateGame {
     try {
       if (typeof localStorage !== 'undefined') {
         localStorage.setItem(this.getBlitzBestKey(playerId), String(val));
+        if (typeof window !== 'undefined' && typeof CustomEvent === 'function') {
+          window.dispatchEvent(new CustomEvent('slovo-local-progress', {
+            detail: { source: 'word-translate', playerId }
+          }));
+        }
       }
     } catch (_) {}
   }

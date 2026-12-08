@@ -1,7 +1,7 @@
 // Переиспользуемый модуль «Прописи» (Canvas Letter Tracer)
 // Позволяет обводить букву пальцем или мышкой по пунктирному контуру с проверкой заполнения
 
-import { sound } from './audio.js?v=42';
+import { sound } from './audio.js?v=43';
 
 export const TRACER_COLORS = [
   { hex: '#f43f5e', names: { ru: 'Розовый мелок', pl: 'Różowa kredka', en: 'Pink crayon' } },
@@ -246,6 +246,11 @@ export function markLetterTraced(letter, lang = 'ru', playerId = getActivePlayer
     if (typeof localStorage !== 'undefined') {
       const pid = playerId === 'player2' ? 'player2' : 'player1';
       localStorage.setItem(`reading_game_${pid}_traced_${lang}`, JSON.stringify([...set]));
+      if (typeof window !== 'undefined' && typeof CustomEvent === 'function') {
+        window.dispatchEvent(new CustomEvent('slovo-local-progress', {
+          detail: { source: 'tracer', lang, playerId: pid }
+        }));
+      }
     }
   } catch (_) {}
   return set;
@@ -274,6 +279,11 @@ export function markVariantTraced(letter, letterCase = 'upper', letterStyle = 'p
     if (typeof localStorage !== 'undefined') {
       const pid = playerId === 'player2' ? 'player2' : 'player1';
       localStorage.setItem(`reading_game_${pid}_traced_variants_${lang}`, JSON.stringify([...set]));
+      if (typeof window !== 'undefined' && typeof CustomEvent === 'function') {
+        window.dispatchEvent(new CustomEvent('slovo-local-progress', {
+          detail: { source: 'tracer-variant', lang, playerId: pid }
+        }));
+      }
     }
   } catch (_) {}
   return set;

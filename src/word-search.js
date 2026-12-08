@@ -1,6 +1,6 @@
-import { WORDS_DATA, WORDS_DATA_HARD, POLISH_ALPHABET, RUSSIAN_ALPHABET, ENGLISH_ALPHABET, VOWELS, shuffleArray } from './data.js?v=42';
-import { sound } from './audio.js?v=42';
-import { recordAttempt, getWeakItems, getCustomWordsForLang } from './learning-store.js?v=42';
+import { WORDS_DATA, WORDS_DATA_HARD, POLISH_ALPHABET, RUSSIAN_ALPHABET, ENGLISH_ALPHABET, VOWELS, shuffleArray } from './data.js?v=43';
+import { sound } from './audio.js?v=43';
+import { recordAttempt, getWeakItems, getCustomWordsForLang } from './learning-store.js?v=43';
 
 export class WordSearchGame {
   constructor(options = {}) {

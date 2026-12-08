@@ -1,5 +1,5 @@
 // Модуль «Альбом наклеек» (Stickers Collection)
-import { sound } from './audio.js?v=42';
+import { sound } from './audio.js?v=43';
 
 export const STICKERS_CATALOG = [
   // 🦖 Динозавры
@@ -116,9 +116,8 @@ export class StickersAlbum {
       isNew = false;
     }
 
-    // Списываем звёзды по текущей цене
-    this.app.stars -= price;
-    this.activeProfile.stars = this.app.stars;
+    // Списываем звёзды по текущей цене через CRDT-счётчик
+    if (!this.app.spendStars(price)) return;
     if (isNew) {
       this.activeProfile.stickers.push(chosenSticker.id);
     }

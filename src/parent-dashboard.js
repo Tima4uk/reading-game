@@ -1,6 +1,6 @@
 // Кабинет родителя (/parent): статистика двух сыновей, умное повторение и свой словарь семьи
 
-import { sound } from './audio.js?v=42';
+import { sound } from './audio.js?v=43';
 import {
   loadLearningStats,
   clearLearningStats,
@@ -13,7 +13,7 @@ import {
   deleteCustomWord,
   uploadCustomWord,
   syncCustomWordsWithServer
-} from './learning-store.js?v=42';
+} from './learning-store.js?v=43';
 
 const PARENT_GATE_KEY = 'reading_game_parent_unlocked';
 const CUSTOM_WORD_EMOJIS = ['⭐', '🐱', '🐶', '🦕', '🚀', '🚗', '⚽', '🍕', '🎂', '👨‍👩‍👦', '🧸', '🏠', '🌈', '🎸'];

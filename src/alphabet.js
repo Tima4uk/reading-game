@@ -1,12 +1,12 @@
 // Модуль «Буквы» (для 4–6 лет): Букварь, Прописи, Собери букву, Где буква?, Буквы-шалунишки
-import { shuffleArray } from './data.js?v=42';
-import { sound } from './audio.js?v=42';
-import { LetterPuzzleGame } from './letter-puzzle.js?v=42';
-import { getLetterLesson, BUKVAR_STAGES, getOrderedAlphabetData } from './letter-lessons.js?v=42';
-import { PHONICS_DIGRAPHS, getLetterPhonics, getDigraphPhonics } from './phonics.js?v=42';
-import { PracticeLabGame } from './practice-lab.js?v=42';
-import { LetterTracer } from './letter-tracer.js?v=42';
-import { recordAttempt, pickSmartCandidate } from './learning-store.js?v=42';
+import { shuffleArray } from './data.js?v=43';
+import { sound } from './audio.js?v=43';
+import { LetterPuzzleGame } from './letter-puzzle.js?v=43';
+import { getLetterLesson, BUKVAR_STAGES, getOrderedAlphabetData } from './letter-lessons.js?v=43';
+import { PHONICS_DIGRAPHS, getLetterPhonics, getDigraphPhonics } from './phonics.js?v=43';
+import { PracticeLabGame } from './practice-lab.js?v=43';
+import { LetterTracer } from './letter-tracer.js?v=43';
+import { recordAttempt, pickSmartCandidate } from './learning-store.js?v=43';
 
 export class AlphabetGame {
   constructor(options = {}) {
@@ -65,6 +65,11 @@ export class AlphabetGame {
   saveMasteredLetters() {
     try {
       localStorage.setItem(this.getMasteredStorageKey(this.lang), JSON.stringify([...this.masteredLetters]));
+      if (typeof window !== 'undefined' && typeof CustomEvent === 'function') {
+        window.dispatchEvent(new CustomEvent('slovo-local-progress', {
+          detail: { source: 'alphabet', lang: this.lang }
+        }));
+      }
     } catch (_) {}
   }
 

@@ -20,6 +20,13 @@ const MAX_PRAISE_BODY_BYTES = 512 * 1024;
 const MAX_PRAISE_BASE64_LEN = 380 * 1024;
 const MAX_VOICE_PRAISES_PER_FAMILY = 12;
 const MAX_CUSTOM_WORDS_PER_FAMILY = 60;
+const RATE_LIMIT_TTS_PER_MIN = Math.max(1, Number(process.env.RATE_LIMIT_TTS_PER_MIN) || 40);
+const RATE_LIMIT_CREATE_PER_MIN = Math.max(1, Number(process.env.RATE_LIMIT_CREATE_PER_MIN) || 10);
+const RATE_LIMIT_MISS_PER_MIN = Math.max(1, Number(process.env.RATE_LIMIT_MISS_PER_MIN) || 20);
+const MAX_CONCURRENT_TTS = Math.max(1, Number(process.env.MAX_CONCURRENT_TTS) || 2);
+const MAX_TTS_QUEUE = 12;
+const TTS_CACHE_MAX_BYTES = Math.max(1024 * 1024, Number(process.env.TTS_CACHE_MAX_BYTES) || (500 * 1024 * 1024));
+const CODE_SUFFIX_CHARS = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 
 fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
 fs.mkdirSync(TTS_CACHE_DIR, { recursive: true });
@@ -151,6 +158,101 @@ const EDGE_TTS_BIN = resolveEdgeTtsBin();
 let edgeTtsAvailableCache = null;
 let ttsBinaryMissing = false;
 const ttsInFlight = new Map();
+const rateLimitBuckets = new Map();
+let activeTtsCount = 0;
+const ttsWaitQueue = [];
+let ttsSynthCounter = 0;
+let ttsPruneRunning = false;
+
+function getClientIp(req) {
+  const xff = String((req.headers && req.headers['x-forwarded-for']) || '').split(',')[0].trim();
+  const realIp = String((req.headers && req.headers['x-real-ip']) || '').trim();
+  return xff || realIp || (req.socket && req.socket.remoteAddress) || 'unknown';
+}
+
+function checkRateLimit(bucket, ip, limit, windowMs = 60000) {
+  const now = Date.now();
+  let map = rateLimitBuckets.get(bucket);
+  if (!map) {
+    map = new Map();
+    rateLimitBuckets.set(bucket, map);
+  }
+  const list = map.get(ip) || [];
+  const fresh = list.filter(ts => now - ts < windowMs);
+  if (fresh.length >= limit) {
+    map.set(ip, fresh);
+    return false;
+  }
+  fresh.push(now);
+  map.set(ip, fresh);
+  if (map.size > 2000) {
+    for (const [k, v] of map.entries()) {
+      if (v.length === 0 || now - v[v.length - 1] >= windowMs) {
+        map.delete(k);
+      }
+    }
+  }
+  return true;
+}
+
+function acquireTtsSlot() {
+  if (activeTtsCount < MAX_CONCURRENT_TTS) {
+    activeTtsCount++;
+    return Promise.resolve(true);
+  }
+  if (ttsWaitQueue.length >= MAX_TTS_QUEUE) {
+    return Promise.resolve(false);
+  }
+  return new Promise((resolve) => {
+    ttsWaitQueue.push(() => resolve(true));
+  });
+}
+
+function releaseTtsSlot() {
+  if (ttsWaitQueue.length > 0) {
+    const next = ttsWaitQueue.shift();
+    next();
+    return;
+  }
+  activeTtsCount = Math.max(0, activeTtsCount - 1);
+}
+
+async function pruneTtsCacheIfNeeded() {
+  if (ttsPruneRunning) return;
+  ttsPruneRunning = true;
+  try {
+    const entries = [];
+    let totalBytes = 0;
+    const subdirs = await fs.promises.readdir(TTS_CACHE_DIR, { withFileTypes: true });
+    for (const dirent of subdirs) {
+      if (!dirent.isDirectory()) continue;
+      const dirPath = path.join(TTS_CACHE_DIR, dirent.name);
+      const files = await fs.promises.readdir(dirPath, { withFileTypes: true });
+      for (const f of files) {
+        if (!f.isFile() || !f.name.endsWith('.mp3')) continue;
+        const fullPath = path.join(dirPath, f.name);
+        try {
+          const st = await fs.promises.stat(fullPath);
+          totalBytes += st.size;
+          entries.push({ path: fullPath, size: st.size, mtimeMs: st.mtimeMs });
+        } catch (_) {}
+      }
+    }
+    if (totalBytes <= TTS_CACHE_MAX_BYTES) return;
+    entries.sort((a, b) => a.mtimeMs - b.mtimeMs);
+    const targetBytes = Math.floor(TTS_CACHE_MAX_BYTES * 0.8);
+    for (const entry of entries) {
+      if (totalBytes <= targetBytes) break;
+      try {
+        await fs.promises.unlink(entry.path);
+        totalBytes -= entry.size;
+      } catch (_) {}
+    }
+  } catch (_) {
+  } finally {
+    ttsPruneRunning = false;
+  }
+}
 
 function isEdgeTtsAvailable() {
   if (ttsBinaryMissing) return false;
@@ -194,8 +296,12 @@ function isValidCode(code) {
 function generateUniqueCode() {
   for (let attempt = 0; attempt < 20; attempt++) {
     const prefix = CODE_PREFIXES[Math.floor(Math.random() * CODE_PREFIXES.length)];
-    const digits = String(1000 + Math.floor(Math.random() * 9000));
-    const candidate = `${prefix}-${digits}`;
+    let suffix = '';
+    const bytes = crypto.randomBytes(6);
+    for (let i = 0; i < 6; i++) {
+      suffix += CODE_SUFFIX_CHARS[bytes[i] % CODE_SUFFIX_CHARS.length];
+    }
+    const candidate = `${prefix}-${suffix}`;
     if (!isValidCode(candidate)) continue;
     const exists = stmtExistsFamily.get(candidate);
     if (!exists) return candidate;
@@ -222,6 +328,71 @@ function sanitizeStringArray(arr, maxLen = 128, upperCase = false) {
   return out;
 }
 
+function sanitizeStarsLedger(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  if ((!raw.earned || typeof raw.earned !== 'object') && (!raw.spent || typeof raw.spent !== 'object')) {
+    return null;
+  }
+  const cleanMap = (obj) => {
+    const out = {};
+    if (!obj || typeof obj !== 'object') return out;
+    let count = 0;
+    for (const [k, v] of Object.entries(obj)) {
+      if (!/^[a-zA-Z0-9_-]{1,32}$/.test(k)) continue;
+      const num = Math.min(999999, Math.max(0, Math.floor(Number(v) || 0)));
+      if (Number.isFinite(num) && num > 0) {
+        out[k] = num;
+        count++;
+        if (count >= 64) break;
+      }
+    }
+    return out;
+  };
+  return {
+    earned: cleanMap(raw.earned),
+    spent: cleanMap(raw.spent)
+  };
+}
+
+function computeStarsFromLedger(ledger) {
+  if (!ledger || typeof ledger !== 'object') return 0;
+  let earned = 0;
+  let spent = 0;
+  for (const v of Object.values(ledger.earned || {})) earned += Math.max(0, Math.floor(Number(v) || 0));
+  for (const v of Object.values(ledger.spent || {})) spent += Math.max(0, Math.floor(Number(v) || 0));
+  return Math.max(0, Math.min(999999, earned - spent));
+}
+
+function mergeStarsLedger(a, b) {
+  const ledgerA = sanitizeStarsLedger(a && a.starsLedger);
+  const ledgerB = sanitizeStarsLedger(b && b.starsLedger);
+  if (!ledgerA && !ledgerB) return null;
+  if (ledgerA && ledgerB) {
+    const earned = { ...ledgerA.earned };
+    for (const [k, v] of Object.entries(ledgerB.earned)) {
+      earned[k] = Math.max(earned[k] || 0, v);
+    }
+    const spent = { ...ledgerA.spent };
+    for (const [k, v] of Object.entries(ledgerB.spent)) {
+      spent[k] = Math.max(spent[k] || 0, v);
+    }
+    return { earned, spent };
+  }
+  const withLedger = ledgerA ? a : b;
+  const noLedger = ledgerA ? b : a;
+  const baseLedger = ledgerA || ledgerB;
+  const merged = {
+    earned: { ...baseLedger.earned },
+    spent: { ...baseLedger.spent }
+  };
+  const noStars = Math.max(0, Math.floor(Number(noLedger && noLedger.stars) || 0));
+  const currentStars = computeStarsFromLedger(merged);
+  if (noStars > currentStars && ((noLedger.updatedAt || 0) > (withLedger.updatedAt || 0) || currentStars === 0)) {
+    merged.earned.legacy = (merged.earned.legacy || 0) + (noStars - currentStars);
+  }
+  return merged;
+}
+
 function sanitizeProfile(raw, id) {
   const defaultName = id === 'player2' ? 'Игрок 2' : 'Игрок 1';
   const defaultAvatar = id === 'player2' ? '🦁' : '👦';
@@ -233,10 +404,11 @@ function sanitizeProfile(raw, id) {
   const avatar = typeof src.avatar === 'string' && src.avatar.trim()
     ? src.avatar.trim().slice(0, 8)
     : defaultAvatar;
+  const starsLedger = sanitizeStarsLedger(src.starsLedger);
   const starsRaw = Number(src.stars);
-  const stars = Number.isFinite(starsRaw)
-    ? Math.min(999999, Math.max(0, Math.floor(starsRaw)))
-    : 0;
+  const stars = starsLedger
+    ? computeStarsFromLedger(starsLedger)
+    : (Number.isFinite(starsRaw) ? Math.min(999999, Math.max(0, Math.floor(starsRaw))) : 0);
   const stickers = sanitizeStringArray(src.stickers, 64);
   const lang = ALLOWED_LANGS.has(src.lang) ? src.lang : 'ru';
   const difficulty = ALLOWED_DIFFS.has(src.difficulty) ? src.difficulty : 'easy';
@@ -252,6 +424,7 @@ function sanitizeProfile(raw, id) {
     name,
     avatar,
     stars,
+    ...(starsLedger ? { starsLedger } : {}),
     stickers,
     lang,
     difficulty,
@@ -303,10 +476,15 @@ function mergeProfileWithWinner(existingRaw, incomingRaw, id) {
     incomingWon = false;
   }
 
+  const mergedLedger = mergeStarsLedger(a, b);
+  const stars = mergedLedger ? computeStarsFromLedger(mergedLedger) : winner.stars;
+
   return {
     profile: {
       ...winner,
       id,
+      stars,
+      ...(mergedLedger ? { starsLedger: mergedLedger } : {}),
       stickers: mergedStickers
     },
     incomingWon
@@ -701,18 +879,26 @@ const server = http.createServer(async (req, res) => {
         }
       } catch (_) {}
 
-      if (!isEdgeTtsAvailable()) {
-        sendJson(res, 503, { ok: false, error: 'TTS_UNAVAILABLE' }, req);
-        return;
-      }
-
       const cacheKey = `${lang}|${hash}`;
       let synthPromise = ttsInFlight.get(cacheKey);
       if (!synthPromise) {
+        if (!checkRateLimit('tts', getClientIp(req), RATE_LIMIT_TTS_PER_MIN)) {
+          sendJson(res, 429, { ok: false, error: 'RATE_LIMITED' }, req);
+          return;
+        }
+        if (!isEdgeTtsAvailable()) {
+          sendJson(res, 503, { ok: false, error: 'TTS_UNAVAILABLE' }, req);
+          return;
+        }
         synthPromise = (async () => {
-          fs.mkdirSync(langCacheDir, { recursive: true });
+          let acquired = false;
           const tmpPath = `${cachePath}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 7)}.tmp`;
           try {
+            acquired = await acquireTtsSlot();
+            if (!acquired) {
+              throw Object.assign(new Error('TTS_BUSY'), { code: 'TTS_BUSY' });
+            }
+            fs.mkdirSync(langCacheDir, { recursive: true });
             await new Promise((resolve, reject) => {
               execFile(
                 EDGE_TTS_BIN,
@@ -729,6 +915,10 @@ const server = http.createServer(async (req, res) => {
               throw new Error('EMPTY_TTS_OUTPUT');
             }
             fs.renameSync(tmpPath, cachePath);
+            ttsSynthCounter++;
+            if (ttsSynthCounter % 50 === 0) {
+              pruneTtsCacheIfNeeded();
+            }
             return fs.readFileSync(cachePath);
           } catch (err) {
             try {
@@ -739,6 +929,7 @@ const server = http.createServer(async (req, res) => {
             }
             throw err;
           } finally {
+            if (acquired) releaseTtsSlot();
             ttsInFlight.delete(cacheKey);
           }
         })();
@@ -748,8 +939,9 @@ const server = http.createServer(async (req, res) => {
       try {
         const audioBuf = await synthPromise;
         sendMp3(audioBuf);
-      } catch (_) {
-        sendJson(res, 503, { ok: false, error: 'TTS_UNAVAILABLE' }, req);
+      } catch (err) {
+        const errCode = err && err.code === 'TTS_BUSY' ? 'TTS_BUSY' : 'TTS_UNAVAILABLE';
+        sendJson(res, 503, { ok: false, error: errCode }, req);
       }
       return;
     }
@@ -873,6 +1065,10 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (pathname === '/api/family/create' && req.method === 'POST') {
+      if (!checkRateLimit('create', getClientIp(req), RATE_LIMIT_CREATE_PER_MIN)) {
+        sendJson(res, 429, { ok: false, error: 'RATE_LIMITED' }, req);
+        return;
+      }
       const body = await readJsonBody(req);
       const code = generateUniqueCode();
       const cleanState = mergeFamilyState(null, body.state || {});
@@ -890,6 +1086,10 @@ const server = http.createServer(async (req, res) => {
       }
       const row = stmtFindFamily.get(code);
       if (!row) {
+        if (!checkRateLimit('miss', getClientIp(req), RATE_LIMIT_MISS_PER_MIN)) {
+          sendJson(res, 429, { ok: false, error: 'RATE_LIMITED' }, req);
+          return;
+        }
         sendJson(res, 404, { ok: false, error: 'NOT_FOUND' }, req);
         return;
       }
@@ -913,6 +1113,10 @@ const server = http.createServer(async (req, res) => {
       const createIfMissing = Boolean(body.createIfMissing);
       const row = stmtFindFamily.get(code);
       if (!row && !createIfMissing) {
+        if (!checkRateLimit('miss', getClientIp(req), RATE_LIMIT_MISS_PER_MIN)) {
+          sendJson(res, 429, { ok: false, error: 'RATE_LIMITED' }, req);
+          return;
+        }
         sendJson(res, 404, { ok: false, error: 'NOT_FOUND' }, req);
         return;
       }

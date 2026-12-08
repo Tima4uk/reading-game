@@ -1,7 +1,7 @@
 // Хранилище статистики обучения, умного повторения трудных букв/слов и своего словаря семьи
 
-import { resolveApiBase } from './sync.js?v=42';
-import { shuffleArray } from './data.js?v=42';
+import { resolveApiBase } from './sync.js?v=43';
+import { shuffleArray } from './data.js?v=43';
 
 const CUSTOM_WORDS_KEY = 'reading_game_custom_words_v1';
 const CUSTOM_WORDS_DELETED_KEY = 'reading_game_cw_deleted_ids';

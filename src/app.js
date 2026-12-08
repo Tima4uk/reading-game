@@ -1,15 +1,15 @@
 // Главный модуль приложения: Управление режимами, языками, звездами и конфетти
-import { AlphabetGame } from './alphabet.js?v=42';
-import { ReadingHubGame } from './reading-hub.js?v=42';
-import { WordsHubGame } from './words-hub.js?v=42';
-import { WordTranslateGame } from './word-translate.js?v=42';
-import { sound } from './audio.js?v=42';
-import { PRAISE_PHRASES } from './data.js?v=42';
-import { StickersAlbum } from './stickers.js?v=42';
-import { FamilySyncManager } from './sync.js?v=42';
-import { VoicePraiseManager } from './voice-praise.js?v=42';
-import { ParentDashboard } from './parent-dashboard.js?v=42';
-import { recordStarsActivity, syncCustomWordsWithServer } from './learning-store.js?v=42';
+import { AlphabetGame } from './alphabet.js?v=43';
+import { ReadingHubGame } from './reading-hub.js?v=43';
+import { WordsHubGame } from './words-hub.js?v=43';
+import { WordTranslateGame } from './word-translate.js?v=43';
+import { sound } from './audio.js?v=43';
+import { PRAISE_PHRASES } from './data.js?v=43';
+import { StickersAlbum } from './stickers.js?v=43';
+import { FamilySyncManager } from './sync.js?v=43';
+import { VoicePraiseManager } from './voice-praise.js?v=43';
+import { ParentDashboard } from './parent-dashboard.js?v=43';
+import { recordStarsActivity, syncCustomWordsWithServer } from './learning-store.js?v=43';
 
 const ALLOWED_SPEECH_RATES = [0.85, 1, 1.1];
 
@@ -79,6 +79,100 @@ class App {
     }
   }
 
+  getDeviceId() {
+    if (this._deviceId) return this._deviceId;
+    let id = '';
+    try {
+      if (typeof localStorage !== 'undefined') {
+        id = String(localStorage.getItem('reading_game_device_id') || '').trim();
+        if (!/^[a-zA-Z0-9_-]{4,32}$/.test(id)) {
+          id = `dev_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+          localStorage.setItem('reading_game_device_id', id);
+        }
+      }
+    } catch (_) {}
+    if (!id) id = `dev_${Math.random().toString(36).slice(2, 10)}`;
+    this._deviceId = id;
+    return id;
+  }
+
+  sanitizeStarsLedger(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    if ((!raw.earned || typeof raw.earned !== 'object') && (!raw.spent || typeof raw.spent !== 'object')) {
+      return null;
+    }
+    const cleanMap = (obj) => {
+      const out = {};
+      if (!obj || typeof obj !== 'object') return out;
+      for (const [k, v] of Object.entries(obj)) {
+        if (!/^[a-zA-Z0-9_-]{1,32}$/.test(k)) continue;
+        const num = Math.floor(Number(v) || 0);
+        if (Number.isFinite(num) && num > 0) {
+          out[k] = num;
+        }
+      }
+      return out;
+    };
+    return {
+      earned: cleanMap(raw.earned),
+      spent: cleanMap(raw.spent)
+    };
+  }
+
+  computeStarsFromLedger(ledger) {
+    if (!ledger || typeof ledger !== 'object') return 0;
+    let earned = 0;
+    let spent = 0;
+    for (const v of Object.values(ledger.earned || {})) earned += Math.max(0, Math.floor(Number(v) || 0));
+    for (const v of Object.values(ledger.spent || {})) spent += Math.max(0, Math.floor(Number(v) || 0));
+    return Math.max(0, earned - spent);
+  }
+
+  ensureStarsLedger(profile) {
+    if (!profile || typeof profile !== 'object') return { earned: {}, spent: {} };
+    const existing = this.sanitizeStarsLedger(profile.starsLedger);
+    if (existing) {
+      profile.starsLedger = existing;
+      return existing;
+    }
+    const initialStars = Math.max(0, Math.floor(Number(profile.stars) || 0));
+    profile.starsLedger = {
+      earned: initialStars > 0 ? { legacy: initialStars } : {},
+      spent: {}
+    };
+    return profile.starsLedger;
+  }
+
+  mergeStarsLedger(a, b) {
+    const ledgerA = this.sanitizeStarsLedger(a && a.starsLedger);
+    const ledgerB = this.sanitizeStarsLedger(b && b.starsLedger);
+    if (!ledgerA && !ledgerB) return null;
+    if (ledgerA && ledgerB) {
+      const earned = { ...ledgerA.earned };
+      for (const [k, v] of Object.entries(ledgerB.earned)) {
+        earned[k] = Math.max(earned[k] || 0, v);
+      }
+      const spent = { ...ledgerA.spent };
+      for (const [k, v] of Object.entries(ledgerB.spent)) {
+        spent[k] = Math.max(spent[k] || 0, v);
+      }
+      return { earned, spent };
+    }
+    const withLedger = ledgerA ? a : b;
+    const noLedger = ledgerA ? b : a;
+    const baseLedger = ledgerA || ledgerB;
+    const merged = {
+      earned: { ...baseLedger.earned },
+      spent: { ...baseLedger.spent }
+    };
+    const noStars = Math.max(0, Math.floor(Number(noLedger && noLedger.stars) || 0));
+    const currentStars = this.computeStarsFromLedger(merged);
+    if (noStars > currentStars && ((noLedger.updatedAt || 0) > (withLedger.updatedAt || 0) || currentStars === 0)) {
+      merged.earned.legacy = (merged.earned.legacy || 0) + (noStars - currentStars);
+    }
+    return merged;
+  }
+
   normalizeProfile(raw, fallback) {
     const base = raw && typeof raw === 'object' ? { ...fallback, ...raw } : { ...fallback };
     if (!Array.isArray(base.stickers)) base.stickers = [];
@@ -88,7 +182,11 @@ class App {
     if (!['day', 'forest', 'cozy', 'space'].includes(base.theme)) base.theme = fallback.theme || 'day';
     const srNum = Number(base.speechRate);
     base.speechRate = ALLOWED_SPEECH_RATES.includes(srNum) ? srNum : (fallback.speechRate || 1);
-    base.stars = Number.isFinite(Number(base.stars)) ? Number(base.stars) : 0;
+    const sanitizedLedger = this.sanitizeStarsLedger(raw && raw.starsLedger);
+    base.starsLedger = sanitizedLedger;
+    base.stars = sanitizedLedger
+      ? this.computeStarsFromLedger(sanitizedLedger)
+      : Math.max(0, Math.floor(Number(base.stars) || 0));
     const isDefaultAvatar = fallback.id === 'player2'
       ? (base.avatar === '👧' || base.avatar === '🦁')
       : (base.avatar === '👦');
@@ -160,6 +258,8 @@ class App {
       player1: this.normalizeProfile(p1, defaultProfiles.player1),
       player2: this.normalizeProfile(p2, defaultProfiles.player2)
     };
+    this.ensureStarsLedger(this.profiles.player1);
+    this.ensureStarsLedger(this.profiles.player2);
 
     this.activePlayerId = localStorage.getItem('reading_game_active_player') || 'player1';
     if (!this.profiles[this.activePlayerId]) {
@@ -547,7 +647,7 @@ class App {
       || location.hostname === '127.0.0.1';
     if (!isSecure) return;
     window.addEventListener('load', () => {
-      navigator.serviceWorker.register('./sw.js?v=42').catch(() => {});
+      navigator.serviceWorker.register('./sw.js?v=43').catch(() => {});
     });
   }
 
@@ -566,8 +666,12 @@ class App {
     const incoming = this.normalizeProfile(remoteRaw, local);
     const mergedStickers = [...new Set([...(local.stickers || []), ...(incoming.stickers || [])])];
     const winner = incoming.updatedAt > local.updatedAt ? incoming : local;
+    const mergedLedger = this.mergeStarsLedger(local, incoming);
+    const stars = mergedLedger ? this.computeStarsFromLedger(mergedLedger) : winner.stars;
     return {
       ...winner,
+      stars,
+      starsLedger: mergedLedger,
       stickers: mergedStickers
     };
   }
@@ -1600,13 +1704,20 @@ class App {
   }
 
   addStars(count) {
-    this.stars += count;
-    recordStarsActivity(count, this.currentMode, this.activePlayerId);
+    const delta = Math.max(0, Math.floor(Number(count) || 0));
     if (this.profiles && this.profiles[this.activePlayerId]) {
-      this.profiles[this.activePlayerId].stars = this.stars;
+      const profile = this.profiles[this.activePlayerId];
+      const ledger = this.ensureStarsLedger(profile);
+      const devId = this.getDeviceId();
+      ledger.earned[devId] = (ledger.earned[devId] || 0) + delta;
+      profile.stars = this.computeStarsFromLedger(ledger);
+      this.stars = profile.stars;
+      recordStarsActivity(delta, this.currentMode, this.activePlayerId);
       this.saveProfile(this.activePlayerId);
       this.updateProfilesUI();
     } else {
+      this.stars += delta;
+      recordStarsActivity(delta, this.currentMode, this.activePlayerId);
       localStorage.setItem('reading_game_stars', this.stars.toString());
     }
     this.updateStarsDisplay();
@@ -1619,16 +1730,36 @@ class App {
         starBadge.classList.remove('star-bump');
       }, 400);
 
-      if (count > 0 && typeof document !== 'undefined') {
+      if (delta > 0 && typeof document !== 'undefined') {
         const toast = document.createElement('span');
         toast.className = 'star-float-toast';
-        toast.textContent = `+${count} ⭐`;
+        toast.textContent = `+${delta} ⭐`;
         starBadge.appendChild(toast);
         setTimeout(() => {
           toast.remove();
         }, 950);
       }
     }
+  }
+
+  spendStars(price) {
+    const cost = Math.max(0, Math.floor(Number(price) || 0));
+    if (this.stars < cost) return false;
+    if (this.profiles && this.profiles[this.activePlayerId]) {
+      const profile = this.profiles[this.activePlayerId];
+      const ledger = this.ensureStarsLedger(profile);
+      const devId = this.getDeviceId();
+      ledger.spent[devId] = (ledger.spent[devId] || 0) + cost;
+      profile.stars = this.computeStarsFromLedger(ledger);
+      this.stars = profile.stars;
+      this.saveProfile(this.activePlayerId);
+      this.updateProfilesUI();
+    } else {
+      this.stars = Math.max(0, this.stars - cost);
+      localStorage.setItem('reading_game_stars', this.stars.toString());
+    }
+    this.updateStarsDisplay();
+    return true;
   }
 
   updateStarsDisplay() {

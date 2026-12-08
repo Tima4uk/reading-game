@@ -1,23 +1,38 @@
 // Service Worker для офлайн-работы PWA «Словознайка»
-const CACHE_NAME = 'slovo-pwa-v42';
+const CACHE_NAME = 'slovo-pwa-v43';
 const TTS_CACHE_NAME = 'slovo-tts-v1';
 
 const PRECACHE_URLS = [
   './',
   './index.html',
-  './style.css?v=42',
+  './style.css?v=43',
   './manifest.json',
-  './assets/fonts/Propisi.ttf?v=42',
-  './src/app.js?v=42',
-  './src/sync.js?v=42',
-  './src/audio.js?v=42',
-  './src/voice-praise.js?v=42',
-  './src/learning-store.js?v=42',
-  './src/parent-dashboard.js?v=42',
-  './src/letter-tracer.js?v=42',
-  './src/practice-lab.js?v=42',
-  './src/kocham-czytac.js?v=42',
-  './src/after-primer.js?v=42'
+  './assets/fonts/Propisi.ttf?v=43',
+  './assets/icons/icon-192.png',
+  './assets/icons/icon-512.png',
+  './assets/icons/apple-touch-icon.png',
+  './src/after-primer.js?v=43',
+  './src/alphabet.js?v=43',
+  './src/app.js?v=43',
+  './src/audio.js?v=43',
+  './src/data.js?v=43',
+  './src/kocham-czytac.js?v=43',
+  './src/learning-store.js?v=43',
+  './src/letter-lessons.js?v=43',
+  './src/letter-puzzle.js?v=43',
+  './src/letter-tracer.js?v=43',
+  './src/parent-dashboard.js?v=43',
+  './src/phonics.js?v=43',
+  './src/practice-lab.js?v=43',
+  './src/reading-hub.js?v=43',
+  './src/stickers.js?v=43',
+  './src/sync.js?v=43',
+  './src/voice-praise.js?v=43',
+  './src/word-builder.js?v=43',
+  './src/word-logic.js?v=43',
+  './src/word-search.js?v=43',
+  './src/word-translate.js?v=43',
+  './src/words-hub.js?v=43'
 ];
 
 self.addEventListener('install', (event) => {

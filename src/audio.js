@@ -1,7 +1,7 @@
 // Модуль аудио: Синтез звуковых эффектов (Web Audio API), локальные аудиоклипы (assets/audio/) и озвучивание речи (SpeechSynthesis API)
 
-import { getLetterPhonics, getDigraphPhonics } from './phonics.js?v=42';
-import { resolveApiBase } from './sync.js?v=42';
+import { getLetterPhonics, getDigraphPhonics } from './phonics.js?v=43';
+import { resolveApiBase } from './sync.js?v=43';
 
 // Произношение отдельных букв (чтобы согласные не проглатывались как предлоги, а Ъ/Ь не молчали)
 const RU_LETTER_SPOKEN = {
@@ -608,7 +608,7 @@ class SoundEngine {
     if (typeof window === 'undefined' || typeof fetch !== 'function') return;
     if (window.location && window.location.protocol === 'file:') return;
     try {
-      const resp = await fetch('assets/audio/manifest.json?v=42');
+      const resp = await fetch('assets/audio/manifest.json?v=43');
       if (resp && resp.ok) {
         this.audioManifest = await resp.json();
       }
@@ -768,8 +768,9 @@ class SoundEngine {
   playNeuralTTS(text, lang, baseRate, token, onFallback) {
     if (!this.neuralTtsEnabled || typeof fetch !== 'function' || !this.sharedAudioEl) return false;
     if (typeof window !== 'undefined' && window.location && window.location.protocol === 'file:') return false;
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
-    if (Date.now() < this.ttsUnavailableUntil) return false;
+    const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+    // Офлайн не блокируем запрос по ttsUnavailableUntil: сначала проверяем кэш Service Worker
+    if (!isOffline && Date.now() < this.ttsUnavailableUntil) return false;
 
     const cleanText = String(text || '').replace(/\u0301/g, '').replace(/\s+/g, ' ').trim();
     if (!cleanText || cleanText.length > 280) return false;
@@ -825,13 +826,14 @@ class SoundEngine {
     if (ctrl) {
       this.activeTtsAbort = ctrl;
     }
+    const timeoutMs = isOffline ? 600 : 3500;
     const timeoutId = setTimeout(() => {
       if (ctrl) {
         try {
           ctrl.abort();
         } catch (_) {}
       }
-    }, 3500);
+    }, timeoutMs);
 
     fetch(ttsUrl, ctrl ? { signal: ctrl.signal } : undefined)
       .then(async (resp) => {
@@ -839,7 +841,7 @@ class SoundEngine {
         if (this.activeTtsAbort === ctrl) this.activeTtsAbort = null;
         if (token !== this.speechToken) return;
         if (!resp || !resp.ok) {
-          if (resp && resp.status === 503) {
+          if (!isOffline && resp && resp.status === 503) {
             this.ttsUnavailableUntil = Date.now() + 60000;
           }
           if (onFallback) onFallback();
@@ -869,7 +871,9 @@ class SoundEngine {
         clearTimeout(timeoutId);
         if (this.activeTtsAbort === ctrl) this.activeTtsAbort = null;
         if (token !== this.speechToken) return;
-        this.ttsUnavailableUntil = Date.now() + 60000;
+        if (!isOffline) {
+          this.ttsUnavailableUntil = Date.now() + 60000;
+        }
         if (onFallback) onFallback();
       });
 
