@@ -1,5 +1,7 @@
 // Менеджер облачной синхронизации прогресса семьи (Планшет <-> Телефон <-> ПК)
 
+import { loadLearningStats, saveLearningStats, mergeLearningStats } from './learning-store.js?v=42';
+
 const FAMILY_CODE_KEY = 'reading_game_family_code';
 const LAST_SYNC_KEY = 'reading_game_last_sync_at';
 const LANGS = ['ru', 'pl', 'en'];
@@ -136,6 +138,7 @@ export class FamilySyncManager {
       letterCase: 'upper',
       letterStyle: 'print'
     });
+    const learningStats = loadLearningStats(pid);
 
     return {
       bukvarMastered,
@@ -146,7 +149,8 @@ export class FamilySyncManager {
       workbooksProgress: (workbooksProgress && typeof workbooksProgress === 'object' && !Array.isArray(workbooksProgress)) ? workbooksProgress : {},
       storySteps: (storySteps && typeof storySteps === 'object' && !Array.isArray(storySteps)) ? storySteps : {},
       blitzBest,
-      tracerPrefs
+      tracerPrefs,
+      learningStats
     };
   }
 
@@ -192,6 +196,10 @@ export class FamilySyncManager {
     }
     if (prog.tracerPrefs && typeof prog.tracerPrefs === 'object') {
       localStorage.setItem(`reading_game_${pid}_tracer_prefs`, JSON.stringify(prog.tracerPrefs));
+    }
+    if (prog.learningStats && typeof prog.learningStats === 'object') {
+      const mergedStats = mergeLearningStats(loadLearningStats(pid), prog.learningStats);
+      saveLearningStats(mergedStats, pid, { notify: false });
     }
   }
 

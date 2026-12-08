@@ -1,7 +1,8 @@
 // Игровой режим: «Собери слово» (Word Builder / Ułóż słowo)
-import { WORDS_DATA, WORDS_DATA_HARD, VOWELS, shuffleArray } from './data.js?v=41';
-import { sound } from './audio.js?v=41';
-import { SYLLABLE_WORDS_DATA } from './kocham-czytac.js?v=41';
+import { WORDS_DATA, WORDS_DATA_HARD, VOWELS, shuffleArray } from './data.js?v=42';
+import { sound } from './audio.js?v=42';
+import { SYLLABLE_WORDS_DATA } from './kocham-czytac.js?v=42';
+import { recordAttempt, pickSmartCandidate, getCustomWordsForLang } from './learning-store.js?v=42';
 
 export class WordBuilderGame {
   constructor(options = {}) {
@@ -66,7 +67,15 @@ export class WordBuilderGame {
       words = WORDS_DATA[this.lang] || [];
     }
 
-    // Выбираем неиспользованное слово
+    if (!isSyllables) {
+      const custom = getCustomWordsForLang(this.lang, this.difficulty, { maxLen: 10, allowSpaces: false });
+      if (custom.length > 0) {
+        const seen = new Set(words.map(w => w.word));
+        words = [...words, ...custom.filter(c => !seen.has(c.word))];
+      }
+    }
+
+    // Выбираем неиспользованное слово с приоритетом трудных/своих слов
     let available = words.filter(w => !this.usedWords.has(w.word) && w.word !== this.lastWord);
     if (available.length === 0) {
       this.usedWords.clear();
@@ -74,8 +83,11 @@ export class WordBuilderGame {
       if (available.length === 0) available = words;
     }
 
-    const shuffledPool = shuffleArray(available);
-    this.currentWordItem = shuffledPool[0];
+    const customAvail = !isSyllables ? available.filter(w => w.isCustom) : [];
+    const chosen = (customAvail.length > 0 && Math.random() < 0.35)
+      ? shuffleArray(customAvail)[0]
+      : (pickSmartCandidate(available, (w) => w.word, { kind: 'word', lang: this.lang }) || shuffleArray(available)[0]);
+    this.currentWordItem = chosen;
     this.targetWord = this.currentWordItem.word;
     this.lastWord = this.targetWord;
     this.usedWords.add(this.targetWord);
@@ -405,6 +417,7 @@ export class WordBuilderGame {
     this.stop();
     const isExactMatch = this.slots.length === this.targetUnits.length &&
       this.slots.every((s, idx) => s && s.letter === this.targetUnits[idx]);
+    recordAttempt({ kind: 'word', lang: this.lang, item: this.targetWord, ok: isExactMatch, mode: 'words' });
     if (isExactMatch) {
       // Победа!
       this.isCompleted = true;

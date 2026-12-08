@@ -1,11 +1,12 @@
 // Модуль «Буквы» (для 4–6 лет): Букварь, Прописи, Собери букву, Где буква?, Буквы-шалунишки
-import { shuffleArray } from './data.js?v=41';
-import { sound } from './audio.js?v=41';
-import { LetterPuzzleGame } from './letter-puzzle.js?v=41';
-import { getLetterLesson, BUKVAR_STAGES, getOrderedAlphabetData } from './letter-lessons.js?v=41';
-import { PHONICS_DIGRAPHS, getLetterPhonics, getDigraphPhonics } from './phonics.js?v=41';
-import { PracticeLabGame } from './practice-lab.js?v=41';
-import { LetterTracer } from './letter-tracer.js?v=41';
+import { shuffleArray } from './data.js?v=42';
+import { sound } from './audio.js?v=42';
+import { LetterPuzzleGame } from './letter-puzzle.js?v=42';
+import { getLetterLesson, BUKVAR_STAGES, getOrderedAlphabetData } from './letter-lessons.js?v=42';
+import { PHONICS_DIGRAPHS, getLetterPhonics, getDigraphPhonics } from './phonics.js?v=42';
+import { PracticeLabGame } from './practice-lab.js?v=42';
+import { LetterTracer } from './letter-tracer.js?v=42';
+import { recordAttempt, pickSmartCandidate } from './learning-store.js?v=42';
 
 export class AlphabetGame {
   constructor(options = {}) {
@@ -1414,8 +1415,10 @@ export class AlphabetGame {
       if (available.length === 0) available = data;
     }
 
-    const shuffledTargets = shuffleArray(available);
-    const target = shuffledTargets[0];
+    const target = pickSmartCandidate(available, (d) => d.letter, {
+      kind: 'letter',
+      lang: this.lang
+    }) || shuffleArray(available)[0];
     this.quizTarget = target;
     this.lastQuizLetter = target.letter;
     this.usedQuizLetters.add(target.letter);
@@ -1485,6 +1488,7 @@ export class AlphabetGame {
 
     if (letter === this.quizTarget.letter) {
       // ПРАВИЛЬНО!
+      recordAttempt({ kind: 'letter', lang: this.lang, item: this.quizTarget.letter, ok: true, mode: 'letters' });
       this.quizAnswered = true;
       btn.classList.add('correct');
       sound.playSuccess();
@@ -1508,6 +1512,7 @@ export class AlphabetGame {
 
     } else {
       // НЕПРАВИЛЬНО (мягкая подсказка без штрафа)
+      recordAttempt({ kind: 'letter', lang: this.lang, item: this.quizTarget.letter, ok: false, mode: 'letters' });
       btn.classList.add('wrong');
       sound.playError();
 

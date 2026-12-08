@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Comfortaa:wght@700&family=Nunito:wght@600;700;800;900&family=Playwrite+DE+Grund:wght@400&family=Playwrite+US+Modern:wght@400&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=41">
+  <link rel="stylesheet" href="style.css?v=42">
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>✨</text></svg>">
 </head>
@@ -253,6 +253,10 @@
         </div>
       </div>
 
+      <div class="settings-section">
+        <button type="button" class="settings-parent-btn" id="btn-open-parent">👨‍👩‍👦 Кабинет родителя (статистика и свой словарь)</button>
+      </div>
+
       <div class="settings-footer">
         <a href="LICENSE" target="_blank" rel="noopener" class="footer-license-link" title="Open MIT License">MIT License</a>
       </div>
@@ -261,6 +265,9 @@
 
   <!-- Модальное окно альбома наклеек -->
   <div class="modal-overlay hidden" id="album-modal"></div>
+
+  <!-- Кабинет родителя (/parent) -->
+  <div class="modal-overlay hidden" id="parent-modal"></div>
 
   <!-- Быстрый экран выбора игрока при входе в сессию -->
   <div class="modal-overlay hidden" id="who-plays-modal">
@@ -291,6 +298,6 @@
     </div>
   </div>
 
-  <script type="module" src="src/app.js?v=41"></script>
+  <script type="module" src="src/app.js?v=42"></script>
 </body>
 </html>

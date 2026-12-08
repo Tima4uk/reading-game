@@ -8,8 +8,9 @@
 // Направления: EN<->RU, PL<->RU, EN<->PL
 // Сложность: Легкий (базовая лексика) и Мастер (продвинутые слова и фразы)
 
-import { TRANSLATIONS_DATA, RUSSIAN_ALPHABET, POLISH_ALPHABET, ENGLISH_ALPHABET, shuffleArray } from './data.js?v=41';
-import { sound } from './audio.js?v=41';
+import { TRANSLATIONS_DATA, RUSSIAN_ALPHABET, POLISH_ALPHABET, ENGLISH_ALPHABET, shuffleArray } from './data.js?v=42';
+import { sound } from './audio.js?v=42';
+import { recordAttempt, pickSmartCandidate, getCustomTranslations } from './learning-store.js?v=42';
 
 export class WordTranslateGame {
   constructor(options = {}) {
@@ -177,12 +178,20 @@ export class WordTranslateGame {
   }
 
   getPool() {
-    return TRANSLATIONS_DATA.filter(item => {
+    const base = TRANSLATIONS_DATA.filter(item => {
       return this.difficulty === 'easy' ? item.level === 'easy' : item.level === 'hard';
     });
+    const { from, to } = this.getLanguages();
+    const custom = getCustomTranslations(from, to, this.difficulty);
+    if (custom.length === 0) return base;
+    const seen = new Set(base.map(item => `${item[from]}|${item[to]}`));
+    const extra = custom.filter(c => !seen.has(`${c[from]}|${c[to]}`));
+    return [...extra, ...base];
   }
 
-  pickNextPoolIndex(poolLen, usedSet, lastIdx) {
+  pickNextPoolIndex(poolOrLen, usedSet, lastIdx, keyFn = null) {
+    const pool = Array.isArray(poolOrLen) ? poolOrLen : null;
+    const poolLen = pool ? pool.length : Number(poolOrLen);
     let available = [];
     for (let i = 0; i < poolLen; i++) {
       if (!usedSet.has(i) && i !== lastIdx) available.push(i);
@@ -194,7 +203,20 @@ export class WordTranslateGame {
       }
       if (available.length === 0) available = [0];
     }
-    const chosenIdx = shuffleArray(available)[0];
+
+    let chosenIdx = shuffleArray(available)[0];
+    if (pool && keyFn) {
+      const customIndices = available.filter(i => pool[i] && pool[i].isCustom);
+      if (customIndices.length > 0 && Math.random() < 0.3) {
+        chosenIdx = shuffleArray(customIndices)[0];
+      } else {
+        chosenIdx = pickSmartCandidate(
+          available,
+          (i) => keyFn(pool[i]),
+          { kind: 'translate', lang: this.direction }
+        );
+      }
+    }
     usedSet.add(chosenIdx);
     return chosenIdx;
   }
@@ -342,7 +364,7 @@ export class WordTranslateGame {
     const pool = this.getPool();
     const { from, to } = this.getLanguages();
 
-    const targetIdx = this.pickNextPoolIndex(pool.length, this.usedQuizIndexes, this.lastQuizIdx);
+    const targetIdx = this.pickNextPoolIndex(pool, this.usedQuizIndexes, this.lastQuizIdx, (it) => it && it[from]);
     this.lastQuizIdx = targetIdx;
 
     const questionItem = pool[targetIdx];
@@ -379,6 +401,7 @@ export class WordTranslateGame {
     if (this.quizAnswered) return;
 
     if (selectedOption === this.quizQuestion.targetWord) {
+      recordAttempt({ kind: 'translate', lang: this.direction, item: this.quizQuestion.sourceWord, ok: true, mode: 'translate' });
       this.stop();
       this.quizAnswered = true;
       if (btnEl) btnEl.classList.add('correct');
@@ -393,6 +416,7 @@ export class WordTranslateGame {
         this.startNewQuiz();
       }, 1700);
     } else {
+      recordAttempt({ kind: 'translate', lang: this.direction, item: this.quizQuestion.sourceWord, ok: false, mode: 'translate' });
       if (btnEl) btnEl.classList.add('shake', 'wrong');
       sound.playError();
       this.feedbackTimeout = setTimeout(() => {
@@ -411,7 +435,7 @@ export class WordTranslateGame {
     const pool = this.getPool();
     const { from, to, fromTag, toTag, fromFlag, toFlag } = this.getLanguages();
 
-    const targetIdx = this.pickNextPoolIndex(pool.length, this.usedListenIndexes, this.lastListenIdx);
+    const targetIdx = this.pickNextPoolIndex(pool, this.usedListenIndexes, this.lastListenIdx, (it) => it && it[from]);
     this.lastListenIdx = targetIdx;
 
     const item = pool[targetIdx];
@@ -454,6 +478,7 @@ export class WordTranslateGame {
     if (!opt) return;
 
     if (opt.isCorrect) {
+      recordAttempt({ kind: 'translate', lang: this.direction, item: this.listenQuestion.sourceWord, ok: true, mode: 'translate' });
       this.stop();
       this.listenAnswered = true;
       if (btnEl) btnEl.classList.add('correct');
@@ -475,6 +500,7 @@ export class WordTranslateGame {
         this.startNewListen();
       }, 1700);
     } else {
+      recordAttempt({ kind: 'translate', lang: this.direction, item: this.listenQuestion.sourceWord, ok: false, mode: 'translate' });
       if (btnEl) btnEl.classList.add('shake', 'wrong');
       sound.playError();
       const q = this.listenQuestion;
@@ -508,7 +534,7 @@ export class WordTranslateGame {
     const pool = this.getSpellPool();
     const { from, to, fromTag, toTag, fromFlag, toFlag } = this.getLanguages();
 
-    const targetIdx = this.pickNextPoolIndex(pool.length, this.usedSpellIndexes, this.lastSpellIdx);
+    const targetIdx = this.pickNextPoolIndex(pool, this.usedSpellIndexes, this.lastSpellIdx, (it) => it && it[from]);
     this.lastSpellIdx = targetIdx;
 
     const item = pool[targetIdx];
@@ -659,6 +685,7 @@ export class WordTranslateGame {
 
     const assembled = this.spellSlots.map(s => s.letter).join('');
     if (assembled === this.spellQuestion.targetWord) {
+      recordAttempt({ kind: 'translate', lang: this.direction, item: this.spellQuestion.sourceWord, ok: true, mode: 'translate' });
       this.stop();
       this.spellCompleted = true;
       sound.playSuccess();
@@ -673,6 +700,7 @@ export class WordTranslateGame {
         this.startNewSpell();
       }, 2000);
     } else {
+      recordAttempt({ kind: 'translate', lang: this.direction, item: this.spellQuestion.sourceWord, ok: false, mode: 'translate' });
       this.render();
       sound.playError();
       const slotsEl = this.container && this.container.querySelector('.wb-slots-container');
@@ -697,7 +725,7 @@ export class WordTranslateGame {
     const pool = this.getPool();
     const { from, to, fromTag, toTag, fromFlag, toFlag } = this.getLanguages();
 
-    const targetIdx = this.pickNextPoolIndex(pool.length, this.usedBlitzIndexes, this.lastBlitzIdx);
+    const targetIdx = this.pickNextPoolIndex(pool, this.usedBlitzIndexes, this.lastBlitzIdx, (it) => it && it[from]);
     this.lastBlitzIdx = targetIdx;
 
     const item = pool[targetIdx];
@@ -744,6 +772,7 @@ export class WordTranslateGame {
 
     const isRight = (userSaysTrue === this.blitzQuestion.isTrue);
     this.blitzResult = { isRight, chosenTrue: userSaysTrue };
+    recordAttempt({ kind: 'translate', lang: this.direction, item: this.blitzQuestion.sourceWord, ok: isRight, mode: 'translate' });
 
     if (isRight) {
       this.blitzStreak++;

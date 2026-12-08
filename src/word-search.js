@@ -1,5 +1,6 @@
-import { WORDS_DATA, WORDS_DATA_HARD, POLISH_ALPHABET, RUSSIAN_ALPHABET, ENGLISH_ALPHABET, VOWELS, shuffleArray } from './data.js?v=41';
-import { sound } from './audio.js?v=41';
+import { WORDS_DATA, WORDS_DATA_HARD, POLISH_ALPHABET, RUSSIAN_ALPHABET, ENGLISH_ALPHABET, VOWELS, shuffleArray } from './data.js?v=42';
+import { sound } from './audio.js?v=42';
+import { recordAttempt, getWeakItems, getCustomWordsForLang } from './learning-store.js?v=42';
 
 export class WordSearchGame {
   constructor(options = {}) {
@@ -107,12 +108,22 @@ export class WordSearchGame {
       candidateWords = normalPool.filter(w => w.word.length <= 6);
     }
 
+    const customWords = getCustomWordsForLang(this.lang, this.difficulty, { maxLen: this.gridSize, allowSpaces: false });
+    if (customWords.length > 0) {
+      const seen = new Set(candidateWords.map(w => w.word));
+      candidateWords = [...candidateWords, ...customWords.filter(c => !seen.has(c.word))];
+    }
+
     // Делим слова на еще не показанные в недавних раундах и уже показанные
     const freshWords = candidateWords.filter(w => !this.usedWords.has(w.word));
     if (freshWords.length < targetCount * 2) {
       this.usedWords.clear();
     }
-    const unusedPool = shuffleArray(candidateWords.filter(w => !this.usedWords.has(w.word)));
+    const weakSet = new Set(getWeakItems(undefined, { kind: 'word', lang: this.lang, limit: 12 }).map(w => w.item));
+    const unusedRaw = shuffleArray(candidateWords.filter(w => !this.usedWords.has(w.word)));
+    const priorityPool = unusedRaw.filter(w => w.isCustom || weakSet.has(w.word)).slice(0, 2);
+    const priorityWordsSet = new Set(priorityPool.map(w => w.word));
+    const unusedPool = [...priorityPool, ...unusedRaw.filter(w => !priorityWordsSet.has(w.word))];
     const usedPool = shuffleArray(candidateWords.filter(w => this.usedWords.has(w.word)));
     const shuffled = [...unusedPool, ...usedPool];
     this.wordsToFind = [];
@@ -514,6 +525,7 @@ export class WordSearchGame {
 
     if (matchedItem) {
       // УРА! Слово найдено!
+      recordAttempt({ kind: 'word', lang: this.lang, item: matchedItem.word, ok: true, mode: 'words' });
       this.foundWords.add(matchedItem.word);
       const colorIndex = matchedIdx % this.colors.length;
       const highlightColor = this.colors[colorIndex];

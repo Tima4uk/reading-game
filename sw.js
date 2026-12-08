@@ -1,21 +1,23 @@
 // Service Worker для офлайн-работы PWA «Словознайка»
-const CACHE_NAME = 'slovo-pwa-v41';
+const CACHE_NAME = 'slovo-pwa-v42';
 const TTS_CACHE_NAME = 'slovo-tts-v1';
 
 const PRECACHE_URLS = [
   './',
   './index.html',
-  './style.css?v=41',
+  './style.css?v=42',
   './manifest.json',
-  './assets/fonts/Propisi.ttf?v=41',
-  './src/app.js?v=41',
-  './src/sync.js?v=41',
-  './src/audio.js?v=41',
-  './src/voice-praise.js?v=41',
-  './src/letter-tracer.js?v=41',
-  './src/practice-lab.js?v=41',
-  './src/kocham-czytac.js?v=41',
-  './src/after-primer.js?v=41'
+  './assets/fonts/Propisi.ttf?v=42',
+  './src/app.js?v=42',
+  './src/sync.js?v=42',
+  './src/audio.js?v=42',
+  './src/voice-praise.js?v=42',
+  './src/learning-store.js?v=42',
+  './src/parent-dashboard.js?v=42',
+  './src/letter-tracer.js?v=42',
+  './src/practice-lab.js?v=42',
+  './src/kocham-czytac.js?v=42',
+  './src/after-primer.js?v=42'
 ];
 
 self.addEventListener('install', (event) => {

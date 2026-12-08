@@ -19,6 +19,7 @@ const MAX_BODY_BYTES = 256 * 1024;
 const MAX_PRAISE_BODY_BYTES = 512 * 1024;
 const MAX_PRAISE_BASE64_LEN = 380 * 1024;
 const MAX_VOICE_PRAISES_PER_FAMILY = 12;
+const MAX_CUSTOM_WORDS_PER_FAMILY = 60;
 
 fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
 fs.mkdirSync(TTS_CACHE_DIR, { recursive: true });
@@ -45,6 +46,17 @@ db.exec(`
     created_at INTEGER NOT NULL
   );
   CREATE INDEX IF NOT EXISTS idx_voice_praises_family ON voice_praises(family_code);
+  CREATE TABLE IF NOT EXISTS custom_words (
+    id TEXT PRIMARY KEY,
+    family_code TEXT NOT NULL,
+    emoji TEXT NOT NULL,
+    ru TEXT NOT NULL,
+    pl TEXT NOT NULL,
+    en TEXT NOT NULL,
+    level TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_custom_words_family ON custom_words(family_code);
 `);
 
 const stmtFindFamily = db.prepare('SELECT payload_json, updated_at FROM families WHERE code = ?');
@@ -78,10 +90,41 @@ const stmtUpsertVoicePraise = db.prepare(`
   WHERE voice_praises.family_code = excluded.family_code
 `);
 const stmtDeleteVoicePraise = db.prepare('DELETE FROM voice_praises WHERE id = ? AND family_code = ?');
+const stmtListCustomWords = db.prepare(
+  'SELECT id, emoji, ru, pl, en, level, created_at FROM custom_words WHERE family_code = ? ORDER BY created_at DESC'
+);
+const stmtGetCustomWord = db.prepare(
+  'SELECT id, emoji, ru, pl, en, level, created_at FROM custom_words WHERE id = ? AND family_code = ?'
+);
+const stmtCountCustomWords = db.prepare('SELECT COUNT(*) AS cnt FROM custom_words WHERE family_code = ?');
+const stmtUpsertCustomWord = db.prepare(`
+  INSERT INTO custom_words (id, family_code, emoji, ru, pl, en, level, created_at)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  ON CONFLICT(id) DO UPDATE SET
+    emoji = excluded.emoji,
+    ru = excluded.ru,
+    pl = excluded.pl,
+    en = excluded.en,
+    level = excluded.level
+  WHERE custom_words.family_code = excluded.family_code
+`);
+const stmtDeleteCustomWord = db.prepare('DELETE FROM custom_words WHERE id = ? AND family_code = ?');
 
 const CODE_PREFIXES = ['KOT', 'LIS', 'SOWA', 'MIS', 'TYGR', 'LEW', 'GWIAZDA', 'RAKETA', 'SLONCE', 'SMOK'];
 const CODE_REGEX = /^[A-Z0-9-]{4,16}$/;
 const CLIP_ID_REGEX = /^[a-zA-Z0-9_-]{6,64}$/;
+const DATE_KEY_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+const STAT_ITEM_KEY_REGEX = /^(letter|word|translate):[a-z]{2}(-[a-z]{2})?:.{1,32}$/;
+
+function sanitizeWordField(raw) {
+  return String(raw || '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .replace(/[^\p{L}\s-]/gu, '')
+    .toUpperCase()
+    .slice(0, 24)
+    .trim();
+}
 const ALLOWED_LANGS = new Set(['ru', 'pl', 'en']);
 const ALLOWED_DIFFS = new Set(['easy', 'hard']);
 const ALLOWED_MODES = new Set(['letters', 'reading', 'words', 'translate']);
@@ -356,6 +399,56 @@ function mergeStorySteps(existingSteps, incomingSteps) {
   return out;
 }
 
+function mergeLearningStats(existingStats, incomingStats) {
+  const a = existingStats && typeof existingStats === 'object' ? existingStats : {};
+  const b = incomingStats && typeof incomingStats === 'object' ? incomingStats : {};
+  const aItems = a.items && typeof a.items === 'object' ? a.items : {};
+  const bItems = b.items && typeof b.items === 'object' ? b.items : {};
+  const aDaily = a.daily && typeof a.daily === 'object' ? a.daily : {};
+  const bDaily = b.daily && typeof b.daily === 'object' ? b.daily : {};
+
+  const rawItems = [];
+  const allItemKeys = new Set([...Object.keys(aItems), ...Object.keys(bItems)]);
+  for (const rawKey of allItemKeys) {
+    const key = String(rawKey || '').trim().slice(0, 48);
+    if (!STAT_ITEM_KEY_REGEX.test(key)) continue;
+    const x = aItems[rawKey] && typeof aItems[rawKey] === 'object' ? aItems[rawKey] : {};
+    const y = bItems[rawKey] && typeof bItems[rawKey] === 'object' ? bItems[rawKey] : {};
+    const ok = Math.min(9999, Math.max(0, Math.floor(Math.max(Number(x.ok) || 0, Number(y.ok) || 0))));
+    const err = Math.min(9999, Math.max(0, Math.floor(Math.max(Number(x.err) || 0, Number(y.err) || 0))));
+    const lastAt = Math.max(0, Math.floor(Math.max(Number(x.lastAt) || 0, Number(y.lastAt) || 0)));
+    if (ok === 0 && err === 0) continue;
+    rawItems.push([key, { ok, err, lastAt }]);
+  }
+  rawItems.sort((p, q) => q[1].lastAt - p[1].lastAt);
+  const items = Object.fromEntries(rawItems.slice(0, 200));
+
+  const rawDaily = [];
+  const allDates = new Set([...Object.keys(aDaily), ...Object.keys(bDaily)]);
+  for (const rawDate of allDates) {
+    const dateKey = String(rawDate || '').trim();
+    if (!DATE_KEY_REGEX.test(dateKey)) continue;
+    const x = aDaily[rawDate] && typeof aDaily[rawDate] === 'object' ? aDaily[rawDate] : {};
+    const y = bDaily[rawDate] && typeof bDaily[rawDate] === 'object' ? bDaily[rawDate] : {};
+    const xm = x.modes && typeof x.modes === 'object' ? x.modes : {};
+    const ym = y.modes && typeof y.modes === 'object' ? y.modes : {};
+    const acts = Math.min(9999, Math.max(0, Math.floor(Math.max(Number(x.acts) || 0, Number(y.acts) || 0))));
+    const ok = Math.min(9999, Math.max(0, Math.floor(Math.max(Number(x.ok) || 0, Number(y.ok) || 0))));
+    const err = Math.min(9999, Math.max(0, Math.floor(Math.max(Number(x.err) || 0, Number(y.err) || 0))));
+    const stars = Math.min(9999, Math.max(0, Math.floor(Math.max(Number(x.stars) || 0, Number(y.stars) || 0))));
+    const modes = {};
+    for (const m of ALLOWED_MODES) {
+      modes[m] = Math.min(9999, Math.max(0, Math.floor(Math.max(Number(xm[m]) || 0, Number(ym[m]) || 0))));
+    }
+    if (acts === 0 && stars === 0) continue;
+    rawDaily.push([dateKey, { acts, ok, err, stars, modes }]);
+  }
+  rawDaily.sort((p, q) => q[0].localeCompare(p[0]));
+  const daily = Object.fromEntries(rawDaily.slice(0, 60));
+
+  return { items, daily };
+}
+
 function mergePlayerProgress(existingProg, incomingProg, incomingWinsPrefs = true) {
   const a = existingProg && typeof existingProg === 'object' ? existingProg : {};
   const b = incomingProg && typeof incomingProg === 'object' ? incomingProg : {};
@@ -392,6 +485,7 @@ function mergePlayerProgress(existingProg, incomingProg, incomingWinsPrefs = tru
     letterCase: rawPrefs.letterCase === 'lower' ? 'lower' : 'upper',
     letterStyle: rawPrefs.letterStyle === 'cursive' ? 'cursive' : 'print'
   };
+  const learningStats = mergeLearningStats(a.learningStats, b.learningStats);
 
   return {
     bukvarMastered,
@@ -402,7 +496,8 @@ function mergePlayerProgress(existingProg, incomingProg, incomingWinsPrefs = tru
     workbooksProgress,
     storySteps,
     blitzBest,
-    tracerPrefs
+    tracerPrefs,
+    learningStats
   };
 }
 
@@ -838,6 +933,114 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    if (pathname === '/api/stats' && req.method === 'GET') {
+      const code = normalizeCode(urlObj.searchParams.get('code'));
+      if (!isValidCode(code)) {
+        sendJson(res, 400, { ok: false, error: 'INVALID_CODE' }, req);
+        return;
+      }
+      const row = stmtFindFamily.get(code);
+      if (!row) {
+        sendJson(res, 404, { ok: false, error: 'NOT_FOUND' }, req);
+        return;
+      }
+      const st = JSON.parse(row.payload_json);
+      sendJson(res, 200, {
+        ok: true,
+        code,
+        updatedAt: row.updated_at,
+        profiles: st.profiles || {},
+        playerProgress: st.playerProgress || {}
+      }, req);
+      return;
+    }
+
+    if (pathname === '/api/custom-words' && req.method === 'GET') {
+      const code = normalizeCode(urlObj.searchParams.get('code'));
+      if (!isValidCode(code)) {
+        sendJson(res, 400, { ok: false, error: 'INVALID_CODE' }, req);
+        return;
+      }
+      if (!stmtExistsFamily.get(code)) {
+        sendJson(res, 404, { ok: false, error: 'NOT_FOUND' }, req);
+        return;
+      }
+      const rows = stmtListCustomWords.all(code);
+      sendJson(res, 200, {
+        ok: true,
+        words: rows.map((r) => ({
+          id: r.id,
+          emoji: r.emoji,
+          ru: r.ru,
+          pl: r.pl,
+          en: r.en,
+          level: r.level,
+          createdAt: r.created_at
+        }))
+      }, req);
+      return;
+    }
+
+    if (pathname === '/api/custom-words' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const code = normalizeCode(body.code);
+      if (!isValidCode(code)) {
+        sendJson(res, 400, { ok: false, error: 'INVALID_CODE' }, req);
+        return;
+      }
+      if (!stmtExistsFamily.get(code)) {
+        sendJson(res, 404, { ok: false, error: 'NOT_FOUND' }, req);
+        return;
+      }
+
+      const id = isValidClipId(body.id)
+        ? body.id
+        : `cw_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
+      const ru = sanitizeWordField(body.ru);
+      const pl = sanitizeWordField(body.pl);
+      const en = sanitizeWordField(body.en);
+      if ([ru, pl, en].every((w) => w.length < 2)) {
+        sendJson(res, 400, { ok: false, error: 'EMPTY_WORD' }, req);
+        return;
+      }
+      const emoji = typeof body.emoji === 'string' && body.emoji.trim()
+        ? body.emoji.trim().slice(0, 8)
+        : '⭐';
+      const level = body.level === 'hard' ? 'hard' : 'easy';
+
+      const existing = stmtGetCustomWord.get(id, code);
+      if (!existing) {
+        const countRow = stmtCountCustomWords.get(code);
+        if (countRow && countRow.cnt >= MAX_CUSTOM_WORDS_PER_FAMILY) {
+          sendJson(res, 400, { ok: false, error: 'LIMIT_REACHED' }, req);
+          return;
+        }
+      }
+
+      const createdAt = existing
+        ? existing.created_at
+        : (Number.isFinite(Number(body.createdAt)) && Number(body.createdAt) > 0 ? Math.floor(Number(body.createdAt)) : Date.now());
+      stmtUpsertCustomWord.run(id, code, emoji, ru, pl, en, level, createdAt);
+      sendJson(res, 200, {
+        ok: true,
+        word: { id, emoji, ru, pl, en, level, createdAt }
+      }, req);
+      return;
+    }
+
+    const cwItemMatch = pathname.match(/^\/api\/custom-words\/([a-zA-Z0-9_-]{6,64})$/);
+    if (cwItemMatch && req.method === 'DELETE') {
+      const wordId = cwItemMatch[1];
+      const code = normalizeCode(urlObj.searchParams.get('code'));
+      if (!isValidCode(code)) {
+        sendJson(res, 400, { ok: false, error: 'INVALID_CODE' }, req);
+        return;
+      }
+      const info = stmtDeleteCustomWord.run(wordId, code);
+      sendJson(res, 200, { ok: true, deleted: info.changes > 0 }, req);
+      return;
+    }
+
     if (pathname.startsWith('/api/')) {
       sendJson(res, 404, { ok: false, error: 'UNKNOWN_ENDPOINT' }, req);
       return;
@@ -859,7 +1062,9 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    const reqRel = decodedPath === '/' || decodedPath === '' ? '/index.html' : decodedPath;
+    const reqRel = (decodedPath === '/' || decodedPath === '' || decodedPath === '/parent' || decodedPath === '/parent/')
+      ? '/index.html'
+      : decodedPath;
     if (isForbiddenStaticPath(reqRel)) {
       res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
       res.end('Forbidden');

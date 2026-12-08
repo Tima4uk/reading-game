@@ -1,13 +1,15 @@
 // Главный модуль приложения: Управление режимами, языками, звездами и конфетти
-import { AlphabetGame } from './alphabet.js?v=41';
-import { ReadingHubGame } from './reading-hub.js?v=41';
-import { WordsHubGame } from './words-hub.js?v=41';
-import { WordTranslateGame } from './word-translate.js?v=41';
-import { sound } from './audio.js?v=41';
-import { PRAISE_PHRASES } from './data.js?v=41';
-import { StickersAlbum } from './stickers.js?v=41';
-import { FamilySyncManager } from './sync.js?v=41';
-import { VoicePraiseManager } from './voice-praise.js?v=41';
+import { AlphabetGame } from './alphabet.js?v=42';
+import { ReadingHubGame } from './reading-hub.js?v=42';
+import { WordsHubGame } from './words-hub.js?v=42';
+import { WordTranslateGame } from './word-translate.js?v=42';
+import { sound } from './audio.js?v=42';
+import { PRAISE_PHRASES } from './data.js?v=42';
+import { StickersAlbum } from './stickers.js?v=42';
+import { FamilySyncManager } from './sync.js?v=42';
+import { VoicePraiseManager } from './voice-praise.js?v=42';
+import { ParentDashboard } from './parent-dashboard.js?v=42';
+import { recordStarsActivity, syncCustomWordsWithServer } from './learning-store.js?v=42';
 
 const ALLOWED_SPEECH_RATES = [0.85, 1, 1.1];
 
@@ -29,6 +31,7 @@ class App {
     this.syncManager = new FamilySyncManager(this);
     this.syncManager.onStatusChange = () => this.updateSyncUI();
     this.voicePraiseManager = new VoicePraiseManager();
+    this.parentDashboard = new ParentDashboard(this);
     this.initGames();
     this.wordTranslate.difficulty = activeProfile.difficulty;
     this.attachGlobalEvents();
@@ -44,7 +47,13 @@ class App {
     this.updateAlbumBadge();
     this.updateSyncUI();
     this.switchMode(this.currentMode, { silent: true });
-    this.maybeShowWhoPlaysModal();
+    const isDirectParentRoute = typeof location !== 'undefined' &&
+      (location.pathname === '/parent' || location.pathname === '/parent/' || location.hash === '#parent');
+    if (isDirectParentRoute) {
+      this.parentDashboard.open();
+    } else {
+      this.maybeShowWhoPlaysModal();
+    }
     this.registerServiceWorker();
 
     this.voicePraiseManager.init().then(() => {
@@ -56,6 +65,8 @@ class App {
     });
 
     if (this.syncManager.getCode()) {
+      const code = this.syncManager.getCode();
+      syncCustomWordsWithServer(code);
       setTimeout(() => this.syncManager.syncNow(), 400);
     }
   }
@@ -536,7 +547,7 @@ class App {
       || location.hostname === '127.0.0.1';
     if (!isSecure) return;
     window.addEventListener('load', () => {
-      navigator.serviceWorker.register('./sw.js?v=41').catch(() => {});
+      navigator.serviceWorker.register('./sw.js?v=42').catch(() => {});
     });
   }
 
@@ -718,6 +729,17 @@ class App {
       this.btnCloseSettings.addEventListener('click', closeSettingsModal);
     }
 
+    const btnOpenParent = document.getElementById('btn-open-parent');
+    if (btnOpenParent) {
+      btnOpenParent.addEventListener('click', () => {
+        sound.playLetterClick();
+        closeSettingsModal();
+        if (this.parentDashboard) {
+          this.parentDashboard.open();
+        }
+      });
+    }
+
     document.querySelectorAll('.theme-pick-btn').forEach(btn => {
       btn.addEventListener('click', () => {
         this.setProfileTheme(btn.dataset.themeId);
@@ -870,6 +892,7 @@ class App {
         if (res.ok) {
           sound.playSuccess();
           this.voicePraiseManager.syncWithServer(res.code).then(() => this.renderVoicePraisesUI());
+          syncCustomWordsWithServer(res.code);
         }
       });
     }
@@ -882,6 +905,7 @@ class App {
         syncCodeInput.value = '';
         sound.playSuccess();
         this.voicePraiseManager.syncWithServer(res.code).then(() => this.renderVoicePraisesUI());
+        syncCustomWordsWithServer(res.code);
       }
     };
 
@@ -903,6 +927,7 @@ class App {
           const code = this.syncManager.getCode();
           if (code) {
             this.voicePraiseManager.syncWithServer(code).then(() => this.renderVoicePraisesUI());
+            syncCustomWordsWithServer(code);
           }
         }
       });
@@ -1549,6 +1574,12 @@ class App {
       this.updateVpRecordButtonUI(false, 0);
     }
     this.renderVoicePraisesUI();
+    const btnOpenParent = document.getElementById('btn-open-parent');
+    if (btnOpenParent) {
+      btnOpenParent.textContent = isRu
+        ? '👨‍👩‍👦 Кабинет родителя (статистика и свой словарь)'
+        : (isPl ? '👨‍👩‍👦 Panel rodzica (statystyki i własne słowa)' : '👨‍👩‍👦 Parent dashboard (stats & custom words)');
+    }
     const avLabel = document.getElementById('profile-avatars-label');
     if (avLabel) {
       avLabel.textContent = isRu 
@@ -1570,6 +1601,7 @@ class App {
 
   addStars(count) {
     this.stars += count;
+    recordStarsActivity(count, this.currentMode, this.activePlayerId);
     if (this.profiles && this.profiles[this.activePlayerId]) {
       this.profiles[this.activePlayerId].stars = this.stars;
       this.saveProfile(this.activePlayerId);
