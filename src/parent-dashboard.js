@@ -1,6 +1,6 @@
 // Кабинет родителя (/parent): статистика двух сыновей, умное повторение и свой словарь семьи
 
-import { sound } from './audio.js?v=44';
+import { sound } from './audio.js?v=45';
 import {
   loadLearningStats,
   clearLearningStats,
@@ -14,7 +14,17 @@ import {
   deleteCustomWord,
   uploadCustomWord,
   syncCustomWordsWithServer
-} from './learning-store.js?v=44';
+} from './learning-store.js?v=45';
+import {
+  LIFE_PASSPORT_QUESTS,
+  loadLifePassport,
+  togglePassportStamp,
+  loadPetState,
+  getPetStage,
+  PET_SPECIES,
+  computeDailyQuestState,
+  loadDailyQuestClaims
+} from './companion.js?v=45';
 
 const PARENT_GATE_KEY = 'reading_game_parent_unlocked';
 const CUSTOM_WORD_EMOJIS = ['⭐', '🐱', '🐶', '🦕', '🚀', '🚗', '⚽', '🍕', '🎂', '👨‍👩‍👦', '🧸', '🏠', '🌈', '🎸'];
@@ -38,6 +48,12 @@ const COPY = {
     tabProgress: '📊 Прогресс',
     tabReview: '🎯 Повторение',
     tabWords: '📝 Свой словарь',
+    tabPassport: '🛂 Паспорт',
+    dailyDoneBadge: (d, t, claimed) => `🎯 День: ${d}/${t}${claimed ? ' ✓' : ''}`,
+    petSummary: (emoji, label, xp) => `${emoji} ${label} · ${xp} XP`,
+    passportSummary: (d, t) => `🛂 Паспорт: ${d}/${t}`,
+    passportHint: 'Отмечайте выполненные задания в реальной жизни — ребёнок получит штамп в паспорт и +15 XP для питомца:',
+    stampedLabel: 'Штамп ✓',
     streakDays: (n) => `🔥 ${n} дн.`,
     weeklyStreak: (w, cur, target) => w > 0 ? `🔥 ${w} нед. · ${cur}/${target} дн.` : `🔥 ${cur}/${target} дн. на нед.`,
     stars: 'Звёзды',
@@ -79,6 +95,12 @@ const COPY = {
     tabProgress: '📊 Postępy',
     tabReview: '🎯 Powtórki',
     tabWords: '📝 Własne słowa',
+    tabPassport: '🛂 Paszport',
+    dailyDoneBadge: (d, t, claimed) => `🎯 Dzień: ${d}/${t}${claimed ? ' ✓' : ''}`,
+    petSummary: (emoji, label, xp) => `${emoji} ${label} · ${xp} XP`,
+    passportSummary: (d, t) => `🛂 Paszport: ${d}/${t}`,
+    passportHint: 'Zatwierdzaj wykonane zadania w prawdziwym życiu — dziecko otrzyma pieczątkę i +15 XP dla zwierzaka:',
+    stampedLabel: 'Pieczątka ✓',
     streakDays: (n) => `🔥 ${n} dni`,
     weeklyStreak: (w, cur, target) => w > 0 ? `🔥 ${w} tyg. · ${cur}/${target} dni` : `🔥 ${cur}/${target} dni w tyg.`,
     stars: 'Gwiazdki',
@@ -120,6 +142,12 @@ const COPY = {
     tabProgress: '📊 Progress',
     tabReview: '🎯 Practice',
     tabWords: '📝 Custom Words',
+    tabPassport: '🛂 Passport',
+    dailyDoneBadge: (d, t, claimed) => `🎯 Today: ${d}/${t}${claimed ? ' ✓' : ''}`,
+    petSummary: (emoji, label, xp) => `${emoji} ${label} · ${xp} XP`,
+    passportSummary: (d, t) => `🛂 Passport: ${d}/${t}`,
+    passportHint: 'Mark completed real-world reading quests — awards a passport stamp and +15 pet XP:',
+    stampedLabel: 'Stamped ✓',
     streakDays: (n) => `🔥 ${n}d streak`,
     weeklyStreak: (w, cur, target) => w > 0 ? `🔥 ${w}w · ${cur}/${target}d` : `🔥 ${cur}/${target}d this week`,
     stars: 'Stars',
@@ -316,10 +344,16 @@ export class ParentDashboard {
     const wbDone = prog.workbooksProgress ? this.countWorkbookDone(prog.workbooksProgress[lang]) : 0;
     const blitzBest = prog.blitzBest || 0;
     const stickerCount = Array.isArray(profile.stickers) ? profile.stickers.length : 0;
-    const stickerTotal = this.app && this.app.stickersAlbum ? this.app.stickersAlbum.getTotalCount() : 24;
+    const stickerTotal = this.app && this.app.stickersAlbum ? this.app.stickersAlbum.getTotalCount() : 48;
     const weekly = computeGentleWeeklyStreak(stats.daily);
     const streakLabel = copy.weeklyStreak(weekly.weeks, weekly.currentWeekDays, weekly.targetDays);
     const week = getLast7DaysActivity(stats.daily);
+    const pet = loadPetState(playerId);
+    const petSpec = PET_SPECIES.find(s => s.id === pet.species) || PET_SPECIES[0];
+    const petStage = getPetStage(pet.xp);
+    const petLabel = (petStage.label && petStage.label[lang]) || petStage.label.ru;
+    const dailyQuest = computeDailyQuestState(stats.daily, loadDailyQuestClaims(playerId));
+    const passportCount = loadLifePassport(playerId).length;
     const maxActs = Math.max(1, ...week.map((d) => Math.max(d.acts, d.stars)));
 
     const modeTotals = { letters: 0, reading: 0, words: 0, translate: 0 };
@@ -368,6 +402,12 @@ export class ParentDashboard {
               </div>
             `;
           }).join('')}
+        </div>
+
+        <div class="parent-mode-pills">
+          <span class="parent-mode-pill">${copy.dailyDoneBadge(dailyQuest.doneCount, dailyQuest.total, dailyQuest.claimed)}</span>
+          <span class="parent-mode-pill">${copy.petSummary(petSpec.emoji, petLabel, pet.xp)}</span>
+          <span class="parent-mode-pill">${copy.passportSummary(passportCount, LIFE_PASSPORT_QUESTS.length)}</span>
         </div>
 
         <div class="parent-sub-label">${copy.modesTitle}</div>
@@ -491,11 +531,43 @@ export class ParentDashboard {
     `;
   }
 
+  buildPassportTabHTML(copy) {
+    const lang = (this.app && this.app.currentLang) || 'ru';
+    const pid = this.selectedReviewPlayer === 'player2' ? 'player2' : 'player1';
+    const p1 = (this.app && this.app.profiles && this.app.profiles.player1) || { avatar: '👦', name: 'Игрок 1' };
+    const p2 = (this.app && this.app.profiles && this.app.profiles.player2) || { avatar: '🦁', name: 'Игрок 2' };
+    const stampedSet = new Set(loadLifePassport(pid));
+
+    return `
+      <div class="parent-review-players">
+        <button type="button" class="parent-player-pill ${pid === 'player1' ? 'active' : ''}" data-rp="player1">${escHtml(p1.avatar)} ${escHtml(p1.name)}</button>
+        <button type="button" class="parent-player-pill ${pid === 'player2' ? 'active' : ''}" data-rp="player2">${escHtml(p2.avatar)} ${escHtml(p2.name)}</button>
+      </div>
+      <p class="parent-tab-hint">${copy.passportHint}</p>
+      <div class="parent-passport-list">
+        ${LIFE_PASSPORT_QUESTS.map((q) => {
+          const isStamped = stampedSet.has(q.id);
+          return `
+            <button type="button" class="parent-passport-item ${isStamped ? 'is-stamped' : ''}" data-pp-id="${q.id}">
+              <span class="parent-passport-emoji">${q.emoji}</span>
+              <div class="parent-passport-info">
+                <div class="parent-passport-title">${escHtml(q.title[lang] || q.title.ru)}</div>
+                <div class="parent-passport-hint">${escHtml(q.hint[lang] || q.hint.ru)}</div>
+              </div>
+              <span class="parent-passport-check">${isStamped ? copy.stampedLabel : '○'}</span>
+            </button>
+          `;
+        }).join('')}
+      </div>
+    `;
+  }
+
   renderDashboard(modal) {
     const copy = this.getCopy();
     let bodyHTML = '';
     if (this.activeTab === 'progress') bodyHTML = this.buildProgressTabHTML(copy);
     else if (this.activeTab === 'review') bodyHTML = this.buildReviewTabHTML(copy);
+    else if (this.activeTab === 'passport') bodyHTML = this.buildPassportTabHTML(copy);
     else bodyHTML = this.buildCustomWordsTabHTML(copy);
 
     modal.innerHTML = `
@@ -505,6 +577,7 @@ export class ParentDashboard {
         <div class="parent-tabs">
           <button type="button" class="parent-tab-btn ${this.activeTab === 'progress' ? 'active' : ''}" data-ptab="progress">${copy.tabProgress}</button>
           <button type="button" class="parent-tab-btn ${this.activeTab === 'review' ? 'active' : ''}" data-ptab="review">${copy.tabReview}</button>
+          <button type="button" class="parent-tab-btn ${this.activeTab === 'passport' ? 'active' : ''}" data-ptab="passport">${copy.tabPassport}</button>
           <button type="button" class="parent-tab-btn ${this.activeTab === 'words' ? 'active' : ''}" data-ptab="words">${copy.tabWords}</button>
         </div>
         <div class="parent-body">${bodyHTML}</div>
@@ -545,6 +618,20 @@ export class ParentDashboard {
         this.renderDashboard(modal);
       });
     }
+
+    modal.querySelectorAll('.parent-passport-item').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const qid = btn.dataset.ppId;
+        const pid = this.selectedReviewPlayer === 'player2' ? 'player2' : 'player1';
+        const res = togglePassportStamp(qid, pid);
+        if (res.stamped) sound.playSuccess();
+        else sound.playLetterClick();
+        if (this.app && typeof this.app.updatePetBadge === 'function') {
+          this.app.updatePetBadge();
+        }
+        this.renderDashboard(modal);
+      });
+    });
 
     modal.querySelectorAll('.parent-emoji-btn').forEach((btn) => {
       btn.addEventListener('click', () => {

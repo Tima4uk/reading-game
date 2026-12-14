@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Comfortaa:wght@700&family=Nunito:wght@600;700;800;900&family=Playwrite+DE+Grund:wght@400&family=Playwrite+US+Modern:wght@400&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=44">
+  <link rel="stylesheet" href="style.css?v=45">
   <link rel="manifest" href="manifest.json">
   <link rel="icon" type="image/png" sizes="192x192" href="assets/icons/icon-192.png">
   <link rel="apple-touch-icon" sizes="180x180" href="assets/icons/apple-touch-icon.png">
@@ -41,7 +41,12 @@
         <!-- Альбом наклеек -->
         <button class="album-badge" id="btn-album" title="Альбом наклеек">
           <span class="album-icon">🎁</span>
-          <span class="album-text" id="header-album-text">0/24</span>
+          <span class="album-text" id="header-album-text">0/48</span>
+        </button>
+        <!-- Питомец-читатель и паспорт -->
+        <button class="pet-badge" id="btn-pet" title="Мой питомец и паспорт">
+          <span class="pet-badge-emoji" id="header-pet-emoji">🐱</span>
+          <span class="pet-badge-stage" id="header-pet-stage">🐣</span>
         </button>
       </div>
 
@@ -76,6 +81,7 @@
 
     <!-- Игровая область -->
     <main class="main-content">
+      <div class="daily-hub-bar" id="daily-hub-bar"></div>
       <div id="game-area"></div>
     </main>
 
@@ -108,7 +114,7 @@
             <div class="player-name" id="name-player1">Игрок 1</div>
             <div class="player-meta-row">
               <span class="player-stars">⭐ <span id="stars-player1">0</span></span>
-              <span class="player-stickers">🎁 <span id="stickers-player1">0/24</span></span>
+              <span class="player-stickers">🎁 <span id="stickers-player1">0/48</span></span>
               <span class="player-meta-badge" id="meta-player1"></span>
             </div>
           </div>
@@ -121,7 +127,7 @@
             <div class="player-name" id="name-player2">Игрок 2</div>
             <div class="player-meta-row">
               <span class="player-stars">⭐ <span id="stars-player2">0</span></span>
-              <span class="player-stickers">🎁 <span id="stickers-player2">0/24</span></span>
+              <span class="player-stickers">🎁 <span id="stickers-player2">0/48</span></span>
               <span class="player-meta-badge" id="meta-player2"></span>
             </div>
           </div>
@@ -272,6 +278,9 @@
   <!-- Модальное окно альбома наклеек -->
   <div class="modal-overlay hidden" id="album-modal"></div>
 
+  <!-- Модальное окно питомца-читателя и паспорта -->
+  <div class="modal-overlay hidden" id="pet-modal"></div>
+
   <!-- Кабинет родителя (/parent) -->
   <div class="modal-overlay hidden" id="parent-modal"></div>
 
@@ -286,7 +295,7 @@
           <span class="who-pick-name" id="who-name-player1">Игрок 1</span>
           <span class="who-pick-stats">
             <span>⭐ <strong id="who-stars-player1">0</strong></span>
-            <span>🎁 <strong id="who-stickers-player1">0/24</strong></span>
+            <span>🎁 <strong id="who-stickers-player1">0/48</strong></span>
           </span>
           <span class="who-pick-meta" id="who-meta-player1"></span>
         </button>
@@ -295,7 +304,7 @@
           <span class="who-pick-name" id="who-name-player2">Игрок 2</span>
           <span class="who-pick-stats">
             <span>⭐ <strong id="who-stars-player2">0</strong></span>
-            <span>🎁 <strong id="who-stickers-player2">0/24</strong></span>
+            <span>🎁 <strong id="who-stickers-player2">0/48</strong></span>
           </span>
           <span class="who-pick-meta" id="who-meta-player2"></span>
         </button>
@@ -304,6 +313,6 @@
     </div>
   </div>
 
-  <script type="module" src="src/app.js?v=44"></script>
+  <script type="module" src="src/app.js?v=45"></script>
 </body>
 </html>

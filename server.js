@@ -630,6 +630,34 @@ function mergeLearningStats(existingStats, incomingStats) {
   return { items, daily };
 }
 
+const ALLOWED_PET_SPECIES = new Set(['cat', 'dog', 'fox', 'dino', 'owl', 'dragon']);
+
+function normalizePetStateServer(raw) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const species = ALLOWED_PET_SPECIES.has(src.species) ? src.species : 'cat';
+  const xpRaw = Number(src.xp);
+  const xp = Number.isFinite(xpRaw) ? Math.min(99999, Math.max(0, Math.floor(xpRaw))) : 0;
+  const treatsRaw = Number(src.treatsGiven);
+  const treatsGiven = Number.isFinite(treatsRaw) ? Math.min(9999, Math.max(0, Math.floor(treatsRaw))) : 0;
+  const updatedRaw = Number(src.updatedAt);
+  const updatedAt = Number.isFinite(updatedRaw) && updatedRaw > 0 ? Math.floor(updatedRaw) : 0;
+  return { species, xp, treatsGiven, updatedAt };
+}
+
+function mergePetState(existingPet, incomingPet) {
+  const a = normalizePetStateServer(existingPet);
+  const b = normalizePetStateServer(incomingPet);
+  const species = b.updatedAt > a.updatedAt
+    ? b.species
+    : (a.updatedAt > b.updatedAt ? a.species : (b.species !== 'cat' ? b.species : a.species));
+  return {
+    species,
+    xp: Math.max(a.xp, b.xp),
+    treatsGiven: Math.max(a.treatsGiven, b.treatsGiven),
+    updatedAt: Math.max(a.updatedAt, b.updatedAt)
+  };
+}
+
 function mergePlayerProgress(existingProg, incomingProg, incomingWinsPrefs = true) {
   const a = existingProg && typeof existingProg === 'object' ? existingProg : {};
   const b = incomingProg && typeof incomingProg === 'object' ? incomingProg : {};
@@ -667,6 +695,21 @@ function mergePlayerProgress(existingProg, incomingProg, incomingWinsPrefs = tru
     letterStyle: rawPrefs.letterStyle === 'cursive' ? 'cursive' : 'print'
   };
   const learningStats = mergeLearningStats(a.learningStats, b.learningStats);
+  const petState = mergePetState(a.petState, b.petState);
+  const lifePassport = sanitizeStringArray(
+    [
+      ...(Array.isArray(a.lifePassport) ? a.lifePassport : []),
+      ...(Array.isArray(b.lifePassport) ? b.lifePassport : [])
+    ],
+    32
+  );
+  const dailyQuestClaims = sanitizeStringArray(
+    [
+      ...(Array.isArray(a.dailyQuestClaims) ? a.dailyQuestClaims : []),
+      ...(Array.isArray(b.dailyQuestClaims) ? b.dailyQuestClaims : [])
+    ].filter(d => DATE_KEY_REGEX.test(String(d || '').trim())),
+    30
+  );
 
   return {
     bukvarMastered,
@@ -678,7 +721,10 @@ function mergePlayerProgress(existingProg, incomingProg, incomingWinsPrefs = tru
     storySteps,
     blitzBest,
     tracerPrefs,
-    learningStats
+    learningStats,
+    petState,
+    lifePassport,
+    dailyQuestClaims
   };
 }
 

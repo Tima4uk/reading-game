@@ -1,5 +1,5 @@
 // Модуль «Альбом наклеек» (Stickers Collection)
-import { sound } from './audio.js?v=44';
+import { sound } from './audio.js?v=45';
 
 export const STICKERS_CATALOG = [
   // 🦖 Динозавры
@@ -32,7 +32,39 @@ export const STICKERS_CATALOG = [
   { id: 'veh_police', cat: 'vehicles', emoji: '🚓', name: { ru: 'Полиция', pl: 'Radiowóz', en: 'Police Car' } },
   { id: 'veh_plane', cat: 'vehicles', emoji: '✈️', name: { ru: 'Самолёт', pl: 'Samolot', en: 'Airplane' } },
   { id: 'veh_train', cat: 'vehicles', emoji: '🚂', name: { ru: 'Паровоз', pl: 'Pociąg', en: 'Steam Train' } },
-  { id: 'veh_boat', cat: 'vehicles', emoji: '🛥️', name: { ru: 'Катер', pl: 'Kuter', en: 'Speedboat' } }
+  { id: 'veh_boat', cat: 'vehicles', emoji: '🛥️', name: { ru: 'Катер', pl: 'Kuter', en: 'Speedboat' } },
+
+  // 🏰 Сказки и магия
+  { id: 'fan_dragon', cat: 'fantasy', emoji: '🐉', name: { ru: 'Дракон', pl: 'Smok', en: 'Dragon' } },
+  { id: 'fan_castle', cat: 'fantasy', emoji: '🏰', name: { ru: 'Замок', pl: 'Zamek', en: 'Castle' } },
+  { id: 'fan_crown', cat: 'fantasy', emoji: '👑', name: { ru: 'Корона', pl: 'Korona', en: 'Crown' } },
+  { id: 'fan_wizard', cat: 'fantasy', emoji: '🧙', name: { ru: 'Волшебник', pl: 'Czarodziej', en: 'Wizard' } },
+  { id: 'fan_fairy', cat: 'fantasy', emoji: '🧚', name: { ru: 'Фея', pl: 'Wróżka', en: 'Fairy' } },
+  { id: 'fan_wand', cat: 'fantasy', emoji: '🪄', name: { ru: 'Палочка', pl: 'Różdżka', en: 'Magic Wand' } },
+
+  // 🌿 Природа и погода
+  { id: 'nat_rainbow', cat: 'nature', emoji: '🌈', name: { ru: 'Радуга', pl: 'Tęcza', en: 'Rainbow' } },
+  { id: 'nat_sunflower', cat: 'nature', emoji: '🌻', name: { ru: 'Подсолнух', pl: 'Słonecznik', en: 'Sunflower' } },
+  { id: 'nat_maple', cat: 'nature', emoji: '🍁', name: { ru: 'Листик', pl: 'Liść', en: 'Maple Leaf' } },
+  { id: 'nat_mushroom', cat: 'nature', emoji: '🍄', name: { ru: 'Мухомор', pl: 'Muchomor', en: 'Mushroom' } },
+  { id: 'nat_cactus', cat: 'nature', emoji: '🌵', name: { ru: 'Кактус', pl: 'Kaktus', en: 'Cactus' } },
+  { id: 'nat_snowflake', cat: 'nature', emoji: '❄️', name: { ru: 'Снежинка', pl: 'Śnieżynka', en: 'Snowflake' } },
+
+  // 🐠 Море и океан
+  { id: 'sea_octopus', cat: 'sea', emoji: '🐙', name: { ru: 'Осьминог', pl: 'Ośmiornica', en: 'Octopus' } },
+  { id: 'sea_whale', cat: 'sea', emoji: '🐳', name: { ru: 'Кит', pl: 'Wieloryb', en: 'Whale' } },
+  { id: 'sea_crab', cat: 'sea', emoji: '🦀', name: { ru: 'Краб', pl: 'Krab', en: 'Crab' } },
+  { id: 'sea_turtle', cat: 'sea', emoji: '🐢', name: { ru: 'Черепаха', pl: 'Żółw', en: 'Turtle' } },
+  { id: 'sea_shark', cat: 'sea', emoji: '🦈', name: { ru: 'Акула', pl: 'Rekin', en: 'Shark' } },
+  { id: 'sea_shell', cat: 'sea', emoji: '🐚', name: { ru: 'Ракушка', pl: 'Muszelka', en: 'Seashell' } },
+
+  // 🍕 Вкусняшки
+  { id: 'trt_pizza', cat: 'treats', emoji: '🍕', name: { ru: 'Пицца', pl: 'Pizza', en: 'Pizza' } },
+  { id: 'trt_cupcake', cat: 'treats', emoji: '🧁', name: { ru: 'Кексик', pl: 'Babeczka', en: 'Cupcake' } },
+  { id: 'trt_icecream', cat: 'treats', emoji: '🍦', name: { ru: 'Мороженое', pl: 'Lody', en: 'Ice Cream' } },
+  { id: 'trt_watermelon', cat: 'treats', emoji: '🍉', name: { ru: 'Арбуз', pl: 'Arbuz', en: 'Watermelon' } },
+  { id: 'trt_strawberry', cat: 'treats', emoji: '🍓', name: { ru: 'Клубника', pl: 'Truskawka', en: 'Strawberry' } },
+  { id: 'trt_cookie', cat: 'treats', emoji: '🍪', name: { ru: 'Печенье', pl: 'Ciastko', en: 'Cookie' } }
 ];
 
 export const STICKER_CATEGORIES = {
@@ -40,7 +72,11 @@ export const STICKER_CATEGORIES = {
   dino: { ru: '🦖 Динозавры', pl: '🦖 Dinozaury', en: '🦖 Dinosaurs' },
   space: { ru: '🚀 Космос', pl: '🚀 Kosmos', en: '🚀 Space' },
   animals: { ru: '🐾 Животные', pl: '🐾 Zwierzęta', en: '🐾 Animals' },
-  vehicles: { ru: '🚗 Техника', pl: '🚗 Pojazdy', en: '🚗 Vehicles' }
+  vehicles: { ru: '🚗 Техника', pl: '🚗 Pojazdy', en: '🚗 Vehicles' },
+  fantasy: { ru: '🏰 Сказки', pl: '🏰 Bajki', en: '🏰 Fantasy' },
+  nature: { ru: '🌈 Природа', pl: '🌈 Przyroda', en: '🌈 Nature' },
+  sea: { ru: '🐠 Океан', pl: '🐠 Ocean', en: '🐠 Ocean' },
+  treats: { ru: '🍕 Вкусняшки', pl: '🍕 Smakołyki', en: '🍕 Treats' }
 };
 
 export class StickersAlbum {
@@ -111,7 +147,7 @@ export class StickersAlbum {
       chosenSticker = lockedStickers[Math.floor(Math.random() * lockedStickers.length)];
       isNew = true;
     } else {
-      // Все 24 наклейки уже собраны! Даем случайную
+      // Все 48 наклеек уже собраны! Даем случайную
       chosenSticker = STICKERS_CATALOG[Math.floor(Math.random() * STICKERS_CATALOG.length)];
       isNew = false;
     }

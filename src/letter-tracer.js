@@ -1,7 +1,8 @@
 // Переиспользуемый модуль «Прописи» (Canvas Letter Tracer)
 // Позволяет обводить букву пальцем или мышкой по пунктирному контуру с проверкой заполнения
 
-import { sound } from './audio.js?v=44';
+import { sound } from './audio.js?v=45';
+import { getActivePlayerId } from './player-context.js?v=45';
 
 export const TRACER_COLORS = [
   { hex: '#f43f5e', names: { ru: 'Розовый мелок', pl: 'Różowa kredka', en: 'Pink crayon' } },
@@ -14,14 +15,6 @@ export const TRACER_COLORS = [
 const MASK_SIZE = 120;
 const CHECKPOINT_SPACING = 9;
 const SETTLE_COMPLETE_MS = 450;
-function getActivePlayerId() {
-  try {
-    const id = typeof localStorage !== 'undefined' ? localStorage.getItem('reading_game_active_player') : null;
-    return id === 'player2' ? 'player2' : 'player1';
-  } catch (_) {
-    return 'player1';
-  }
-}
 
 function getTracerPrefsKey(playerId = getActivePlayerId()) {
   const pid = playerId === 'player2' ? 'player2' : 'player1';

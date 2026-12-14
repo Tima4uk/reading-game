@@ -1,15 +1,25 @@
 // Главный модуль приложения: Управление режимами, языками, звездами и конфетти
-import { AlphabetGame } from './alphabet.js?v=44';
-import { ReadingHubGame } from './reading-hub.js?v=44';
-import { WordsHubGame } from './words-hub.js?v=44';
-import { WordTranslateGame } from './word-translate.js?v=44';
-import { sound } from './audio.js?v=44';
-import { PRAISE_PHRASES } from './data.js?v=44';
-import { StickersAlbum } from './stickers.js?v=44';
-import { FamilySyncManager } from './sync.js?v=44';
-import { VoicePraiseManager } from './voice-praise.js?v=44';
-import { ParentDashboard } from './parent-dashboard.js?v=44';
-import { recordStarsActivity, syncCustomWordsWithServer } from './learning-store.js?v=44';
+import { AlphabetGame } from './alphabet.js?v=45';
+import { ReadingHubGame } from './reading-hub.js?v=45';
+import { WordsHubGame } from './words-hub.js?v=45';
+import { WordTranslateGame } from './word-translate.js?v=45';
+import { sound } from './audio.js?v=45';
+import { PRAISE_PHRASES } from './data.js?v=45';
+import { StickersAlbum } from './stickers.js?v=45';
+import { FamilySyncManager } from './sync.js?v=45';
+import { VoicePraiseManager } from './voice-praise.js?v=45';
+import { loadLearningStats, recordStarsActivity, syncCustomWordsWithServer } from './learning-store.js?v=45';
+import {
+  CompanionModal,
+  loadPetState,
+  getPetStage,
+  PET_SPECIES,
+  addPetXp,
+  computeDailyQuestState,
+  loadDailyQuestClaims,
+  claimDailyQuestReward,
+  getTodayContinueRecommendation
+} from './companion.js?v=45';
 
 const ALLOWED_SPEECH_RATES = [0.85, 1, 1.1];
 
@@ -31,7 +41,7 @@ class App {
     this.syncManager = new FamilySyncManager(this);
     this.syncManager.onStatusChange = () => this.updateSyncUI();
     this.voicePraiseManager = new VoicePraiseManager();
-    this.parentDashboard = new ParentDashboard(this);
+    this.parentDashboard = null;
     this.initGames();
     this.wordTranslate.difficulty = activeProfile.difficulty;
     this.attachGlobalEvents();
@@ -43,14 +53,19 @@ class App {
     }
 
     this.updateLanguageUI();
+    this.renderDailyHubBar();
     this.updateProfilesUI();
     this.updateAlbumBadge();
+    this.updatePetBadge();
+    this.renderDailyHubBar();
+    this.updatePetBadge();
     this.updateSyncUI();
     this.switchMode(this.currentMode, { silent: true });
+    this.renderDailyHubBar();
     const isDirectParentRoute = typeof location !== 'undefined' &&
       (location.pathname === '/parent' || location.pathname === '/parent/' || location.hash === '#parent');
     if (isDirectParentRoute) {
-      this.parentDashboard.open();
+      this.openParentDashboard();
     } else {
       this.maybeShowWhoPlaysModal();
     }
@@ -347,12 +362,15 @@ class App {
     }
 
     this.updateLanguageUI();
+    this.renderDailyHubBar();
     this.updateProfilesUI();
     this.updateStarsDisplay();
     this.updateAlbumBadge();
+    this.updatePetBadge();
     this.applyTheme(p.theme);
     sound.setSpeechRateMultiplier(p.speechRate);
     this.switchMode(targetMode, { silent: true });
+    this.renderDailyHubBar();
   }
 
   applyTheme(themeId) {
@@ -581,7 +599,168 @@ class App {
       });
     }
 
+    this.petModal = document.getElementById('pet-modal');
+    this.btnPet = document.getElementById('btn-pet');
+    this.dailyHubEl = document.getElementById('daily-hub-bar');
+    if (this.petModal) {
+      this.companionModal = new CompanionModal({
+        app: this,
+        modalEl: this.petModal
+      });
+    }
+
     this.updateStarsDisplay();
+    this.updatePetBadge();
+  }
+
+  updatePetBadge() {
+    const emojiEl = document.getElementById('header-pet-emoji');
+    const stageEl = document.getElementById('header-pet-stage');
+    const pet = loadPetState(this.activePlayerId);
+    const spec = PET_SPECIES.find(s => s.id === pet.species) || PET_SPECIES[0];
+    const st = getPetStage(pet.xp);
+    if (emojiEl) emojiEl.textContent = spec.emoji;
+    if (stageEl) stageEl.textContent = st.badge;
+  }
+
+  openBukvarLetter(letter) {
+    this.switchMode('letters');
+    if (!this.alphabetGame) return;
+    this.alphabetGame.subMode = 'explore';
+    this.alphabetGame.render();
+    const list = this.alphabetGame.getActiveAlphabetList();
+    const upper = String(letter || '').toUpperCase();
+    const idx = list.findIndex(item => item.letter.toUpperCase() === upper);
+    if (idx >= 0) {
+      this.alphabetGame.openLetterModal(idx);
+    }
+  }
+
+  openReviewTarget(weakItem) {
+    if (weakItem && weakItem.kind === 'letter') {
+      this.switchMode('letters');
+      if (this.alphabetGame) this.alphabetGame.switchSubMode('quiz');
+      return;
+    }
+    if (weakItem && weakItem.kind === 'translate') {
+      this.switchMode('translate');
+      return;
+    }
+    this.switchMode('words');
+    if (this.wordsHub) this.wordsHub.switchSubMode('read');
+  }
+
+  renderDailyHubBar() {
+    const el = this.dailyHubEl;
+    if (!el) return;
+    const pid = this.activePlayerId || 'player1';
+    const lang = this.currentLang || 'ru';
+    const isRu = lang === 'ru';
+    const isPl = lang === 'pl';
+
+    let collapsed = false;
+    try {
+      collapsed = typeof sessionStorage !== 'undefined' && sessionStorage.getItem('slovo_daily_hub_collapsed') === '1';
+    } catch (_) {}
+
+    const stats = loadLearningStats(pid);
+    const claims = loadDailyQuestClaims(pid);
+    const quest = computeDailyQuestState(stats.daily, claims);
+    const rec = getTodayContinueRecommendation(lang, pid);
+
+    const contLabel = rec.continueTarget.kind === 'bukvar'
+      ? (isRu ? `▶ Буква «${rec.continueTarget.letter}»` : (isPl ? `▶ Litera «${rec.continueTarget.letter}»` : `▶ Letter "${rec.continueTarget.letter}"`))
+      : (isRu ? '▶ Читать сказку' : (isPl ? '▶ Czytaj bajkę' : '▶ Read a story'));
+
+    const revLabel = rec.weakItem
+      ? (isRu ? `🎯 Повторить «${rec.weakItem.item}»` : (isPl ? `🎯 Powtórz «${rec.weakItem.item}»` : `🎯 Review "${rec.weakItem.item}"`))
+      : (isRu ? '👁️ Прочитай сам' : (isPl ? '👁️ Czytam sam' : '👁️ Read & Match'));
+
+    const missionTitle = isRu ? '🎯 Задание дня' : (isPl ? '🎯 Misja dnia' : '🎯 Daily Goal');
+    const claimLabel = isRu ? '🎁 Забрать +5 ⭐' : (isPl ? '🎁 Odbierz +5 ⭐' : '🎁 Claim +5 ⭐');
+    const doneLabel = isRu ? '✅ Выполнено!' : (isPl ? '✅ Zrobione!' : '✅ Done!');
+
+    el.classList.toggle('is-collapsed', collapsed);
+    el.innerHTML = `
+      <div class="daily-hub-head">
+        <div class="daily-hub-left">
+          <span class="daily-hub-title">${missionTitle}: <strong>${quest.doneCount}/${quest.total}</strong></span>
+          <div class="daily-steps-row">
+            ${quest.steps.map(s => `
+              <button type="button"
+                      class="daily-step-pill ${s.done ? 'is-done' : ''}"
+                      data-daily-mode="${s.id}"
+                      title="${s.id}">
+                <span>${s.icon}</span>${s.done ? '<span class="daily-step-check">✓</span>' : ''}
+              </button>
+            `).join('')}
+          </div>
+          ${quest.canClaim
+            ? `<button type="button" class="daily-claim-btn" id="btn-claim-daily">${claimLabel}</button>`
+            : (quest.claimed ? `<span class="daily-claimed-badge">${doneLabel}</span>` : '')}
+        </div>
+        <div class="daily-hub-actions">
+          <button type="button" class="daily-action-chip primary" id="btn-hub-continue">${contLabel}</button>
+          <button type="button" class="daily-action-chip" id="btn-hub-review">${revLabel}</button>
+          <button type="button" class="daily-toggle-btn" id="btn-hub-toggle" aria-label="Toggle">${collapsed ? '▾' : '▴'}</button>
+        </div>
+      </div>
+    `;
+
+    const toggleBtn = el.querySelector('#btn-hub-toggle');
+    if (toggleBtn) {
+      toggleBtn.addEventListener('click', () => {
+        sound.playLetterClick();
+        try {
+          if (typeof sessionStorage !== 'undefined') {
+            sessionStorage.setItem('slovo_daily_hub_collapsed', collapsed ? '0' : '1');
+          }
+        } catch (_) {}
+        this.renderDailyHubBar();
+      });
+    }
+
+    const contBtn = el.querySelector('#btn-hub-continue');
+    if (contBtn) {
+      contBtn.addEventListener('click', () => {
+        sound.playLetterClick();
+        if (rec.continueTarget.kind === 'bukvar') {
+          this.openBukvarLetter(rec.continueTarget.letter);
+        } else {
+          this.switchMode('reading');
+          if (this.readingHub) this.readingHub.switchSubMode('after_primer');
+        }
+      });
+    }
+
+    const revBtn = el.querySelector('#btn-hub-review');
+    if (revBtn) {
+      revBtn.addEventListener('click', () => {
+        sound.playLetterClick();
+        this.openReviewTarget(rec.weakItem);
+      });
+    }
+
+    el.querySelectorAll('.daily-step-pill').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const mode = btn.dataset.dailyMode;
+        if (mode === 'letters' || mode === 'reading' || mode === 'words') {
+          this.switchMode(mode);
+        }
+      });
+    });
+
+    const claimBtn = el.querySelector('#btn-claim-daily');
+    if (claimBtn) {
+      claimBtn.addEventListener('click', () => {
+        if (claimDailyQuestReward(pid)) {
+          sound.playSuccess();
+          this.addStars(5);
+          this.launchMiniConfetti();
+          this.renderDailyHubBar();
+        }
+      });
+    }
   }
 
   onMiniWin() {
@@ -672,7 +851,7 @@ class App {
       || location.hostname === '127.0.0.1';
     if (!isSecure) return;
     window.addEventListener('load', () => {
-      navigator.serviceWorker.register('./sw.js?v=44').catch(() => {});
+      navigator.serviceWorker.register('./sw.js?v=45').catch(() => {});
     });
   }
 
@@ -735,6 +914,7 @@ class App {
     this.updateLanguageUI();
     this.updateProfilesUI();
     this.updateAlbumBadge();
+    this.updatePetBadge();
 
     if (this.alphabetGame && typeof this.alphabetGame.loadMasteredLetters === 'function') {
       this.alphabetGame.masteredLetters = this.alphabetGame.loadMasteredLetters(this.currentLang);
@@ -863,9 +1043,7 @@ class App {
       btnOpenParent.addEventListener('click', () => {
         sound.playLetterClick();
         closeSettingsModal();
-        if (this.parentDashboard) {
-          this.parentDashboard.open();
-        }
+        this.openParentDashboard();
       });
     }
 
@@ -1123,11 +1301,17 @@ class App {
       });
     }
 
+    if (this.btnPet && this.companionModal) {
+      this.btnPet.addEventListener('click', () => this.companionModal.open());
+    }
+
     if (typeof window !== 'undefined') {
       window.addEventListener('slovo-local-progress', () => {
         if (this.syncManager) {
           this.syncManager.scheduleSync();
         }
+        this.updatePetBadge();
+        this.renderDailyHubBar();
       });
     }
 
@@ -1271,6 +1455,7 @@ class App {
     }
 
     this.updateLanguageUI();
+    this.renderDailyHubBar();
 
     if (this.stickersAlbum && this.albumModal && !this.albumModal.classList.contains('hidden')) {
       this.stickersAlbum.render();
@@ -1739,6 +1924,14 @@ class App {
     }
   }
 
+  async openParentDashboard(opts = {}) {
+    if (!this.parentDashboard) {
+      const { ParentDashboard } = await import('./parent-dashboard.js?v=45');
+      this.parentDashboard = new ParentDashboard(this);
+    }
+    this.parentDashboard.open(opts);
+  }
+
   addStars(count) {
     const delta = Math.max(0, Math.floor(Number(count) || 0));
     if (this.profiles && this.profiles[this.activePlayerId]) {
@@ -1749,8 +1942,13 @@ class App {
       profile.stars = this.computeStarsFromLedger(ledger);
       this.stars = profile.stars;
       recordStarsActivity(delta, this.currentMode, this.activePlayerId);
+      if (delta > 0) {
+        addPetXp(delta * 2, this.activePlayerId);
+      }
       this.saveProfile(this.activePlayerId);
       this.updateProfilesUI();
+      this.updatePetBadge();
+      this.renderDailyHubBar();
     } else {
       this.stars += delta;
       recordStarsActivity(delta, this.currentMode, this.activePlayerId);

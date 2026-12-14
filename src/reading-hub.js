@@ -1,8 +1,6 @@
 // Раздел «Чтение»: Паровозик (слияние слогов), Ниточки, Ритм слогов, Тетради и Сказки
-import { sound } from './audio.js?v=44';
-import { PracticeLabGame } from './practice-lab.js?v=44';
-import { KochamCzytacGame } from './kocham-czytac.js?v=44';
-import { AfterPrimerGame } from './after-primer.js?v=44';
+import { sound } from './audio.js?v=45';
+import { PracticeLabGame } from './practice-lab.js?v=45';
 
 export class ReadingHubGame {
   constructor(options = {}) {
@@ -15,6 +13,7 @@ export class ReadingHubGame {
     this.practiceGame = null;
     this.workbooksGame = null;
     this.afterPrimerGame = null;
+    this._mountToken = 0;
   }
 
   stop() {
@@ -92,9 +91,10 @@ export class ReadingHubGame {
     });
   }
 
-  mountActiveSubMode() {
+  async mountActiveSubMode() {
     const contentArea = this.container && this.container.querySelector('#rh-content-area');
     if (!contentArea) return;
+    const token = ++this._mountToken;
 
     if (this.subMode === 'blend' || this.subMode === 'strings' || this.subMode === 'drum') {
       if (!this.practiceGame) {
@@ -119,8 +119,13 @@ export class ReadingHubGame {
       return;
     }
 
+    const loadingText = this.lang === 'ru' ? '⏳ Загрузка...' : (this.lang === 'pl' ? '⏳ Ładowanie...' : '⏳ Loading...');
+
     if (this.subMode === 'workbooks') {
       if (!this.workbooksGame) {
+        contentArea.innerHTML = `<div class="lazy-loading-note">${loadingText}</div>`;
+        const { KochamCzytacGame } = await import('./kocham-czytac.js?v=45');
+        if (token !== this._mountToken) return;
         this.workbooksGame = new KochamCzytacGame({
           container: contentArea,
           lang: this.lang,
@@ -141,6 +146,9 @@ export class ReadingHubGame {
 
     if (this.subMode === 'after_primer') {
       if (!this.afterPrimerGame) {
+        contentArea.innerHTML = `<div class="lazy-loading-note">${loadingText}</div>`;
+        const { AfterPrimerGame } = await import('./after-primer.js?v=45');
+        if (token !== this._mountToken) return;
         this.afterPrimerGame = new AfterPrimerGame({
           container: contentArea,
           lang: this.lang,

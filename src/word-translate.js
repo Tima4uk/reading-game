@@ -8,9 +8,10 @@
 // Направления: EN<->RU, PL<->RU, EN<->PL
 // Сложность: Легкий (базовая лексика) и Мастер (продвинутые слова и фразы)
 
-import { TRANSLATIONS_DATA, RUSSIAN_ALPHABET, POLISH_ALPHABET, ENGLISH_ALPHABET, shuffleArray } from './data.js?v=44';
-import { sound } from './audio.js?v=44';
-import { recordAttempt, pickSmartCandidate, getCustomTranslations } from './learning-store.js?v=44';
+import { TRANSLATIONS_DATA, RUSSIAN_ALPHABET, POLISH_ALPHABET, ENGLISH_ALPHABET, shuffleArray } from './data.js?v=45';
+import { sound } from './audio.js?v=45';
+import { recordAttempt, pickSmartCandidate, getCustomTranslations } from './learning-store.js?v=45';
+import { getActivePlayerId } from './player-context.js?v=45';
 
 export class WordTranslateGame {
   constructor(options = {}) {
@@ -68,12 +69,7 @@ export class WordTranslateGame {
   }
 
   getActivePlayerId() {
-    try {
-      const id = typeof localStorage !== 'undefined' ? localStorage.getItem('reading_game_active_player') : null;
-      return id === 'player2' ? 'player2' : 'player1';
-    } catch (_) {
-      return 'player1';
-    }
+    return getActivePlayerId();
   }
 
   getBlitzBestKey(playerId = this.getActivePlayerId()) {

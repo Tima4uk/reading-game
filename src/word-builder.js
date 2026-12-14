@@ -1,9 +1,9 @@
 // Игровой режим: «Собери слово» (Word Builder / Ułóż słowo)
-import { WORDS_DATA, WORDS_DATA_HARD, VOWELS, shuffleArray } from './data.js?v=44';
-import { sound } from './audio.js?v=44';
-import { SYLLABLE_WORDS_DATA } from './kocham-czytac.js?v=44';
-import { recordAttempt, pickSmartCandidate, getCustomWordsForLang } from './learning-store.js?v=44';
-import { filterWordsByBukvar } from './letter-lessons.js?v=44';
+import { WORDS_DATA, WORDS_DATA_HARD, VOWELS, shuffleArray } from './data.js?v=45';
+import { sound } from './audio.js?v=45';
+import { SYLLABLE_WORDS_DATA } from './kocham-czytac.js?v=45';
+import { recordAttempt, pickSmartCandidate, getCustomWordsForLang } from './learning-store.js?v=45';
+import { filterWordsByBukvar } from './letter-lessons.js?v=45';
 
 export class WordBuilderGame {
   constructor(options = {}) {

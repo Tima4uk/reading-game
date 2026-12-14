@@ -6,11 +6,12 @@
 // 5. 🥁 Барабан слогов (отстукивание слогов в ритм)
 // 6. 🪞 Буквы-шалунишки (поиск и исправление отзеркаленных букв)
 
-import { VOWELS, shuffleArray } from './data.js?v=44';
-import { sound } from './audio.js?v=44';
-import { getOrderedAlphabetData, filterLettersByBukvar } from './letter-lessons.js?v=44';
-import { SYLLABLE_WORDS_DATA } from './kocham-czytac.js?v=44';
-import { LetterTracer, loadTracedLetters, loadTracerPrefs } from './letter-tracer.js?v=44';
+import { VOWELS, shuffleArray } from './data.js?v=45';
+import { sound } from './audio.js?v=45';
+import { getOrderedAlphabetData, filterLettersByBukvar } from './letter-lessons.js?v=45';
+import { SYLLABLE_WORDS_DATA } from './kocham-czytac.js?v=45';
+import { LetterTracer, loadTracedLetters, loadTracerPrefs } from './letter-tracer.js?v=45';
+import { getActivePlayerId } from './player-context.js?v=45';
 
 // ==========================================
 // 1. БАЗА ДАННЫХ ДЛЯ «МАГНИТА СЛОГОВ»
@@ -874,15 +875,6 @@ export function pickConflictFreePairs(lang = 'ru', count = 4) {
     }
   }
   return shuffleArray(source).slice(0, count);
-}
-
-function getActivePlayerId() {
-  try {
-    const id = typeof localStorage !== 'undefined' ? localStorage.getItem('reading_game_active_player') : null;
-    return id === 'player2' ? 'player2' : 'player1';
-  } catch (_) {
-    return 'player1';
-  }
 }
 
 function getBlendsStorageKey(playerId = getActivePlayerId()) {

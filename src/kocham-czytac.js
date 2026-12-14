@@ -1,8 +1,9 @@
 // Модуль «Тетради Kocham Czytać» (по методике проф. Ягоды Цешиньской — Metoda Krakowska, Zeszyty 1–18)
 // и база слов по слогам для «Собери слово»
 
-import { shuffleArray } from './data.js?v=44';
-import { sound } from './audio.js?v=44';
+import { shuffleArray } from './data.js?v=45';
+import { sound } from './audio.js?v=45';
+import { getActivePlayerId } from './player-context.js?v=45';
 
 // Слова, разбитые на слоги, с лишним «слогом-ловушкой» (дистрактором)
 export const SYLLABLE_WORDS_DATA = {
@@ -531,15 +532,6 @@ export const WORKBOOKS_DATA = {
 };
 
 const WORKBOOK_LANGS = ['ru', 'pl', 'en'];
-
-function getActivePlayerId() {
-  try {
-    const id = typeof localStorage !== 'undefined' ? localStorage.getItem('reading_game_active_player') : null;
-    return id === 'player2' ? 'player2' : 'player1';
-  } catch (_) {
-    return 'player1';
-  }
-}
 
 function getWorkbooksStorageKey(playerId = getActivePlayerId()) {
   const pid = playerId === 'player2' ? 'player2' : 'player1';

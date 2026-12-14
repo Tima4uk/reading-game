@@ -1,7 +1,8 @@
 // Интерактивный «Букварь: Комиксы, слоги, игры и задания» (по методике В. и А. Мельниковых / АСТ)
 // Поддерживает поэтапное обучение не по алфавиту, а от простого к сложному для RU (33), PL (32), EN (26)
 
-import { ALPHABET_DATA, WORDS_DATA, WORDS_DATA_HARD, VOWELS, RUSSIAN_ALPHABET, POLISH_ALPHABET, ENGLISH_ALPHABET, shuffleArray } from './data.js?v=44';
+import { ALPHABET_DATA, WORDS_DATA, WORDS_DATA_HARD, VOWELS, RUSSIAN_ALPHABET, POLISH_ALPHABET, ENGLISH_ALPHABET, shuffleArray } from './data.js?v=45';
+import { getActivePlayerId } from './player-context.js?v=45';
 
 export const BUKVAR_STAGES = {
   ru: [
@@ -917,8 +918,7 @@ export function getLetterLesson(letter, lang = 'ru') {
 export function isBukvarFilterEnabled(playerId = null) {
   try {
     if (typeof localStorage === 'undefined') return false;
-    const rawActive = playerId || localStorage.getItem('reading_game_active_player') || 'player1';
-    const pid = rawActive === 'player2' ? 'player2' : 'player1';
+    const pid = playerId === 'player2' ? 'player2' : (playerId === 'player1' ? 'player1' : getActivePlayerId());
     const rawProfile = localStorage.getItem(`reading_game_profile_${pid}`);
     if (!rawProfile) return false;
     const parsed = JSON.parse(rawProfile);
@@ -941,8 +941,7 @@ export function getBukvarAllowedLetters(lang = 'ru', masteredInput = null, { ext
     masteredSet = new Set();
     try {
       if (typeof localStorage !== 'undefined') {
-        const rawActive = playerId || localStorage.getItem('reading_game_active_player') || 'player1';
-        const pid = rawActive === 'player2' ? 'player2' : 'player1';
+        const pid = playerId === 'player2' ? 'player2' : (playerId === 'player1' ? 'player1' : getActivePlayerId());
         const raw = localStorage.getItem(`reading_game_${pid}_bukvar_mastered_${lang}`);
         const parsed = raw ? JSON.parse(raw) : [];
         if (Array.isArray(parsed)) {

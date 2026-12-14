@@ -1,6 +1,17 @@
 // Менеджер облачной синхронизации прогресса семьи (Планшет <-> Телефон <-> ПК)
 
-import { loadLearningStats, saveLearningStats, mergeLearningStats } from './learning-store.js?v=44';
+import { loadLearningStats, saveLearningStats, mergeLearningStats } from './learning-store.js?v=45';
+import {
+  loadPetState,
+  savePetState,
+  mergePetState,
+  loadLifePassport,
+  saveLifePassport,
+  mergeLifePassport,
+  loadDailyQuestClaims,
+  saveDailyQuestClaims,
+  mergeDailyQuestClaims
+} from './companion.js?v=45';
 
 const FAMILY_CODE_KEY = 'reading_game_family_code';
 const LAST_SYNC_KEY = 'reading_game_last_sync_at';
@@ -139,6 +150,9 @@ export class FamilySyncManager {
       letterStyle: 'print'
     });
     const learningStats = loadLearningStats(pid);
+    const petState = loadPetState(pid);
+    const lifePassport = loadLifePassport(pid);
+    const dailyQuestClaims = loadDailyQuestClaims(pid);
 
     return {
       bukvarMastered,
@@ -150,7 +164,10 @@ export class FamilySyncManager {
       storySteps: (storySteps && typeof storySteps === 'object' && !Array.isArray(storySteps)) ? storySteps : {},
       blitzBest,
       tracerPrefs,
-      learningStats
+      learningStats,
+      petState,
+      lifePassport,
+      dailyQuestClaims
     };
   }
 
@@ -200,6 +217,18 @@ export class FamilySyncManager {
     if (prog.learningStats && typeof prog.learningStats === 'object') {
       const mergedStats = mergeLearningStats(loadLearningStats(pid), prog.learningStats);
       saveLearningStats(mergedStats, pid, { notify: false });
+    }
+    if (prog.petState && typeof prog.petState === 'object') {
+      const mergedPet = mergePetState(loadPetState(pid), prog.petState);
+      savePetState(mergedPet, pid, { notify: false });
+    }
+    if (Array.isArray(prog.lifePassport)) {
+      const mergedPassport = mergeLifePassport(loadLifePassport(pid), prog.lifePassport);
+      saveLifePassport(mergedPassport, pid, { notify: false });
+    }
+    if (Array.isArray(prog.dailyQuestClaims)) {
+      const mergedClaims = mergeDailyQuestClaims(loadDailyQuestClaims(pid), prog.dailyQuestClaims);
+      saveDailyQuestClaims(mergedClaims, pid, { notify: false });
     }
   }
 

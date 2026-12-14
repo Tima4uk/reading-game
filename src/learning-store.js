@@ -1,7 +1,10 @@
 // Хранилище статистики обучения, умного повторения трудных букв/слов и своего словаря семьи
 
-import { resolveApiBase } from './sync.js?v=44';
-import { shuffleArray } from './data.js?v=44';
+import { resolveApiBase } from './sync.js?v=45';
+import { shuffleArray } from './data.js?v=45';
+import { getActivePlayerId } from './player-context.js?v=45';
+
+export { getActivePlayerId };
 
 const CUSTOM_WORDS_KEY = 'reading_game_custom_words_v1';
 const CUSTOM_WORDS_DELETED_KEY = 'reading_game_cw_deleted_ids';
@@ -11,15 +14,6 @@ const MAX_CUSTOM_WORDS = 60;
 const MODES = ['letters', 'reading', 'words', 'translate'];
 const DATE_KEY_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 const STAT_ITEM_KEY_REGEX = /^(letter|word|translate):[a-z]{2}(-[a-z]{2})?:.{1,32}$/;
-
-export function getActivePlayerId() {
-  try {
-    const id = typeof localStorage !== 'undefined' ? localStorage.getItem('reading_game_active_player') : null;
-    return id === 'player2' ? 'player2' : 'player1';
-  } catch (_) {
-    return 'player1';
-  }
-}
 
 export function getStatsKey(playerId = getActivePlayerId()) {
   const pid = playerId === 'player2' ? 'player2' : 'player1';
