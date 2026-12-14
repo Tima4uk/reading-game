@@ -1,12 +1,12 @@
 // Модуль «Буквы» (для 4–6 лет): Букварь, Прописи, Собери букву, Где буква?, Буквы-шалунишки
-import { shuffleArray } from './data.js?v=43';
-import { sound } from './audio.js?v=43';
-import { LetterPuzzleGame } from './letter-puzzle.js?v=43';
-import { getLetterLesson, BUKVAR_STAGES, getOrderedAlphabetData } from './letter-lessons.js?v=43';
-import { PHONICS_DIGRAPHS, getLetterPhonics, getDigraphPhonics } from './phonics.js?v=43';
-import { PracticeLabGame } from './practice-lab.js?v=43';
-import { LetterTracer } from './letter-tracer.js?v=43';
-import { recordAttempt, pickSmartCandidate } from './learning-store.js?v=43';
+import { shuffleArray } from './data.js?v=44';
+import { sound } from './audio.js?v=44';
+import { LetterPuzzleGame } from './letter-puzzle.js?v=44';
+import { getLetterLesson, BUKVAR_STAGES, getOrderedAlphabetData, filterLettersByBukvar } from './letter-lessons.js?v=44';
+import { PHONICS_DIGRAPHS, getLetterPhonics, getDigraphPhonics } from './phonics.js?v=44';
+import { PracticeLabGame } from './practice-lab.js?v=44';
+import { LetterTracer } from './letter-tracer.js?v=44';
+import { recordAttempt, pickSmartCandidate } from './learning-store.js?v=44';
 
 export class AlphabetGame {
   constructor(options = {}) {
@@ -353,22 +353,53 @@ export class AlphabetGame {
     if (this.orderMode === 'bukvar') {
       const stages = BUKVAR_STAGES[this.lang] || BUKVAR_STAGES.ru;
       const indexByLetter = new Map(data.map((item, idx) => [item.letter.toUpperCase(), idx]));
-      gridHTML = `
-        <div class="bukvar-stages-list">
-          ${stages.map(stage => {
-            const stageItems = stage.letters
-              .map(l => {
-                const idx = indexByLetter.get(l.toUpperCase());
-                return idx !== undefined ? { item: data[idx], index: idx } : null;
-              })
-              .filter(Boolean);
-            const stageMastered = stageItems.filter(entry =>
-              this.masteredLetters.has(entry.item.letter.toUpperCase())
-            ).length;
-            const isStageComplete = stageItems.length > 0 && stageMastered >= stageItems.length;
+      const stageRows = stages.map((stage, idx) => {
+        const stageItems = stage.letters
+          .map(l => {
+            const foundIdx = indexByLetter.get(l.toUpperCase());
+            return foundIdx !== undefined ? { item: data[foundIdx], index: foundIdx } : null;
+          })
+          .filter(Boolean);
+        const stageMastered = stageItems.filter(entry =>
+          this.masteredLetters.has(entry.item.letter.toUpperCase())
+        ).length;
+        const isStageComplete = stageItems.length > 0 && stageMastered >= stageItems.length;
+        return { stage, idx, stageItems, stageMastered, isStageComplete };
+      });
 
+      const firstIncomplete = stageRows.findIndex(r => !r.isStageComplete);
+      const currentStageIdx = firstIncomplete === -1 ? Math.max(0, stageRows.length - 1) : firstIncomplete;
+      const trailTitle = isRu
+        ? '🗺️ Тропинка Букваря'
+        : (isPl ? '🗺️ Ścieżka Elementarza' : '🗺️ Primer Learning Path');
+
+      gridHTML = `
+        <div class="bukvar-trail-card">
+          <div class="bukvar-trail-title">${trailTitle}</div>
+          <div class="bukvar-trail-track">
+            ${stageRows.map((row, idx) => {
+              const cls = row.isStageComplete
+                ? 'is-done'
+                : (idx === currentStageIdx ? 'is-current' : 'is-upcoming');
+              const nodeIcon = row.isStageComplete ? '✓' : String(idx + 1);
+              return `
+                ${idx > 0 ? `<span class="bukvar-trail-connector ${row.isStageComplete || idx <= currentStageIdx ? 'is-active' : ''}" aria-hidden="true"></span>` : ''}
+                <button type="button"
+                        class="bukvar-trail-node ${cls}"
+                        data-stage-target="${row.stage.id}"
+                        title="${row.stage.title}">
+                  <span class="bukvar-trail-circle">${nodeIcon}</span>
+                  <span class="bukvar-trail-label">${row.stageMastered}/${row.stageItems.length}</span>
+                </button>
+              `;
+            }).join('')}
+          </div>
+        </div>
+        <div class="bukvar-stages-list">
+          ${stageRows.map(({ stage, idx, stageItems, stageMastered, isStageComplete }) => {
+            const isCurrent = idx === currentStageIdx && !isStageComplete;
             return `
-              <section class="bukvar-stage-card ${isStageComplete ? 'stage-completed' : ''}">
+              <section class="bukvar-stage-card ${isStageComplete ? 'stage-completed' : ''} ${isCurrent ? 'stage-current' : ''}" data-stage-id="${stage.id}">
                 <div class="bukvar-stage-header">
                   <div class="bukvar-stage-meta">
                     <span class="bukvar-stage-badge">${stage.badge}</span>
@@ -1410,7 +1441,11 @@ export class AlphabetGame {
       this.speakTimer = null;
     }
     this.quizAnswered = false;
-    const data = this.getActiveAlphabetList();
+    const rawData = this.getActiveAlphabetList();
+    const data = filterLettersByBukvar(rawData, (d) => d.letter, this.lang, {
+      masteredSet: this.masteredLetters,
+      minCount: 3
+    });
 
     // Выбираем неиспользованную целевую букву (без повторов подряд)
     let available = data.filter(d => !this.usedQuizLetters.has(d.letter) && d.letter !== this.lastQuizLetter);
@@ -1597,6 +1632,16 @@ export class AlphabetGame {
       }
 
       if (contentArea) {
+        contentArea.querySelectorAll('.bukvar-trail-node').forEach(node => {
+          node.addEventListener('click', () => {
+            sound.playLetterClick();
+            const targetId = node.dataset.stageTarget;
+            const sec = targetId ? contentArea.querySelector(`section[data-stage-id="${targetId}"]`) : null;
+            if (sec && typeof sec.scrollIntoView === 'function') {
+              sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }
+          });
+        });
         contentArea.querySelectorAll('.bukvar-milestone-chip').forEach(chip => {
           chip.addEventListener('click', () => {
             sound.playLetterClick();

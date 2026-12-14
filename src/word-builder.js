@@ -1,8 +1,9 @@
 // Игровой режим: «Собери слово» (Word Builder / Ułóż słowo)
-import { WORDS_DATA, WORDS_DATA_HARD, VOWELS, shuffleArray } from './data.js?v=43';
-import { sound } from './audio.js?v=43';
-import { SYLLABLE_WORDS_DATA } from './kocham-czytac.js?v=43';
-import { recordAttempt, pickSmartCandidate, getCustomWordsForLang } from './learning-store.js?v=43';
+import { WORDS_DATA, WORDS_DATA_HARD, VOWELS, shuffleArray } from './data.js?v=44';
+import { sound } from './audio.js?v=44';
+import { SYLLABLE_WORDS_DATA } from './kocham-czytac.js?v=44';
+import { recordAttempt, pickSmartCandidate, getCustomWordsForLang } from './learning-store.js?v=44';
+import { filterWordsByBukvar } from './letter-lessons.js?v=44';
 
 export class WordBuilderGame {
   constructor(options = {}) {
@@ -73,6 +74,7 @@ export class WordBuilderGame {
         const seen = new Set(words.map(w => w.word));
         words = [...words, ...custom.filter(c => !seen.has(c.word))];
       }
+      words = filterWordsByBukvar(words, w => w.word, this.lang, { minCount: 4 });
     }
 
     // Выбираем неиспользованное слово с приоритетом трудных/своих слов

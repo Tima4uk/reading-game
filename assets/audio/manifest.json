@@ -6,9 +6,51 @@
     "en": {}
   },
   "phonemes": {
-    "ru": {},
-    "pl": {},
-    "en": {}
+    "ru": {
+      "b": "ru/phonemes/b.mp3",
+      "g": "ru/phonemes/g.mp3",
+      "d": "ru/phonemes/d.mp3",
+      "k": "ru/phonemes/k.mp3",
+      "p": "ru/phonemes/p.mp3",
+      "t": "ru/phonemes/t.mp3",
+      "ts": "ru/phonemes/ts.mp3",
+      "ch": "ru/phonemes/ch.mp3"
+    },
+    "pl": {
+      "f": "pl/phonemes/f.mp3",
+      "h": "pl/phonemes/h.mp3",
+      "j": "pl/phonemes/j.mp3",
+      "l_stroke": "pl/phonemes/l_stroke.mp3",
+      "n_acute": "pl/phonemes/n_acute.mp3",
+      "s_acute": "pl/phonemes/s_acute.mp3",
+      "w": "pl/phonemes/w.mp3",
+      "z_acute": "pl/phonemes/z_acute.mp3",
+      "z_dot": "pl/phonemes/z_dot.mp3",
+      "b": "pl/phonemes/b.mp3",
+      "c": "pl/phonemes/c.mp3",
+      "c_acute": "pl/phonemes/c_acute.mp3",
+      "d": "pl/phonemes/d.mp3",
+      "g": "pl/phonemes/g.mp3",
+      "k": "pl/phonemes/k.mp3",
+      "p": "pl/phonemes/p.mp3",
+      "t": "pl/phonemes/t.mp3"
+    },
+    "en": {
+      "b": "en/phonemes/b.mp3",
+      "c": "en/phonemes/c.mp3",
+      "d": "en/phonemes/d.mp3",
+      "f": "en/phonemes/f.mp3",
+      "g": "en/phonemes/g.mp3",
+      "h": "en/phonemes/h.mp3",
+      "j": "en/phonemes/j.mp3",
+      "k": "en/phonemes/k.mp3",
+      "p": "en/phonemes/p.mp3",
+      "q": "en/phonemes/q.mp3",
+      "t": "en/phonemes/t.mp3",
+      "v": "en/phonemes/v.mp3",
+      "w": "en/phonemes/w.mp3",
+      "x": "en/phonemes/x.mp3"
+    }
   },
   "digraphs": {
     "ru": {},

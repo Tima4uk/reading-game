@@ -1,7 +1,7 @@
 // Хранилище статистики обучения, умного повторения трудных букв/слов и своего словаря семьи
 
-import { resolveApiBase } from './sync.js?v=43';
-import { shuffleArray } from './data.js?v=43';
+import { resolveApiBase } from './sync.js?v=44';
+import { shuffleArray } from './data.js?v=44';
 
 const CUSTOM_WORDS_KEY = 'reading_game_custom_words_v1';
 const CUSTOM_WORDS_DELETED_KEY = 'reading_game_cw_deleted_ids';
@@ -220,6 +220,48 @@ export function computeStreak(dailyMap, todayDate = new Date()) {
     cursor.setDate(cursor.getDate() - 1);
   }
   return streak;
+}
+
+export function computeGentleWeeklyStreak(dailyMap, todayDate = new Date(), targetDays = 5) {
+  const daily = dailyMap && typeof dailyMap === 'object' ? dailyMap : {};
+  const hasActivity = (dKey) => {
+    const rec = daily[dKey];
+    return Boolean(rec && ((rec.acts || 0) > 0 || (rec.stars || 0) > 0));
+  };
+
+  const today = new Date(todayDate.getFullYear(), todayDate.getMonth(), todayDate.getDate());
+  const dow = (today.getDay() + 6) % 7; // 0 = Mon .. 6 = Sun
+  const curWeekStart = new Date(today.getFullYear(), today.getMonth(), today.getDate() - dow);
+
+  const countWeekDays = (weekStart) => {
+    let cnt = 0;
+    for (let i = 0; i < 7; i++) {
+      const dt = new Date(weekStart.getFullYear(), weekStart.getMonth(), weekStart.getDate() + i);
+      if (hasActivity(getTodayKey(dt))) cnt++;
+    }
+    return cnt;
+  };
+
+  const currentWeekDays = countWeekDays(curWeekStart);
+  const currentWeekComplete = currentWeekDays >= targetDays;
+
+  let prevConsecutiveWeeks = 0;
+  for (let w = 1; w <= 8; w++) {
+    const wStart = new Date(curWeekStart.getFullYear(), curWeekStart.getMonth(), curWeekStart.getDate() - w * 7);
+    if (countWeekDays(wStart) >= targetDays) {
+      prevConsecutiveWeeks++;
+    } else {
+      break;
+    }
+  }
+
+  return {
+    weeks: prevConsecutiveWeeks + (currentWeekComplete ? 1 : 0),
+    currentWeekDays,
+    targetDays,
+    currentWeekComplete,
+    dailyStreak: computeStreak(daily, todayDate)
+  };
 }
 
 export function getLast7DaysActivity(dailyMap, todayDate = new Date()) {

@@ -1,9 +1,9 @@
 // Раздел «Слова»: Сетка слов, Собери слово, Барабан слов, Прочитай сам, Рифмы и Лишнее слово
-import { sound } from './audio.js?v=43';
-import { WordSearchGame } from './word-search.js?v=43';
-import { WordBuilderGame } from './word-builder.js?v=43';
-import { WordLogicGame } from './word-logic.js?v=43';
-import { PracticeLabGame } from './practice-lab.js?v=43';
+import { sound } from './audio.js?v=44';
+import { WordSearchGame } from './word-search.js?v=44';
+import { WordBuilderGame } from './word-builder.js?v=44';
+import { WordLogicGame } from './word-logic.js?v=44';
+import { PracticeLabGame } from './practice-lab.js?v=44';
 
 export class WordsHubGame {
   constructor(options = {}) {
@@ -66,6 +66,8 @@ export class WordsHubGame {
       this.wordSearch.startNewGame();
     } else if (this.subMode === 'builder' && this.wordBuilder) {
       this.wordBuilder.startNewWord();
+    } else if (['read', 'rhyme', 'odd'].includes(this.subMode) && this.wordLogic) {
+      this.wordLogic.openSubMode(this.subMode);
     } else {
       this.start();
     }
@@ -95,6 +97,9 @@ export class WordsHubGame {
           this.wordBuilder.startNewWord();
         }
       }
+    }
+    if (this.wordLogic) {
+      this.wordLogic.setDifficulty(diff, { rerender: rerender && this.subMode === 'read' });
     }
   }
 
@@ -206,6 +211,7 @@ export class WordsHubGame {
     }
 
     // 'read' | 'rhyme' | 'odd' -> WordLogicGame без собственной навигации
+    const activeDiff = (typeof localStorage !== 'undefined' && localStorage.getItem('ws_difficulty') === 'hard') ? 'hard' : 'easy';
     if (!this.wordLogic) {
       this.wordLogic = new WordLogicGame({
         container: contentArea,
@@ -215,9 +221,11 @@ export class WordsHubGame {
         onStarEarned: this.onStarEarned,
         onWinEffect: this.onWinEffect
       });
+      this.wordLogic.difficulty = activeDiff;
       this.wordLogic.start();
     } else {
       this.wordLogic.container = contentArea;
+      this.wordLogic.setDifficulty(activeDiff, { rerender: false });
       if (this.wordLogic.lang !== this.lang) {
         this.wordLogic.subMode = this.subMode;
         this.wordLogic.setLanguage(this.lang);

@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Comfortaa:wght@700&family=Nunito:wght@600;700;800;900&family=Playwrite+DE+Grund:wght@400&family=Playwrite+US+Modern:wght@400&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=43">
+  <link rel="stylesheet" href="style.css?v=44">
   <link rel="manifest" href="manifest.json">
   <link rel="icon" type="image/png" sizes="192x192" href="assets/icons/icon-192.png">
   <link rel="apple-touch-icon" sizes="180x180" href="assets/icons/apple-touch-icon.png">
@@ -146,6 +146,11 @@
           <button type="button" class="profile-speed-btn" id="btn-profile-speed-slow" data-speech-rate="0.85">🐢 Медленно</button>
           <button type="button" class="profile-speed-btn active" id="btn-profile-speed-normal" data-speech-rate="1">🙂 Обычно</button>
           <button type="button" class="profile-speed-btn" id="btn-profile-speed-fast" data-speech-rate="1.1">⚡ Бодро</button>
+        </div>
+        <div class="profile-avatars-label" id="profile-bukvar-label">Фильтр букв в играх:</div>
+        <div class="profile-bukvar-row">
+          <button type="button" class="profile-bukvar-btn active" id="btn-profile-bukvar-all" data-bukvar-filter="0">🌈 Все буквы</button>
+          <button type="button" class="profile-bukvar-btn" id="btn-profile-bukvar-stage" data-bukvar-filter="1">📕 По Букварю</button>
         </div>
         <div class="profile-avatars-label" id="profile-avatars-label">Выбери значок:</div>
         <div class="profile-avatars-grid">
@@ -299,6 +304,6 @@
     </div>
   </div>
 
-  <script type="module" src="src/app.js?v=43"></script>
+  <script type="module" src="src/app.js?v=44"></script>
 </body>
 </html>

@@ -1,7 +1,7 @@
 // Интерактивный «Букварь: Комиксы, слоги, игры и задания» (по методике В. и А. Мельниковых / АСТ)
 // Поддерживает поэтапное обучение не по алфавиту, а от простого к сложному для RU (33), PL (32), EN (26)
 
-import { ALPHABET_DATA, WORDS_DATA, WORDS_DATA_HARD, VOWELS, RUSSIAN_ALPHABET, POLISH_ALPHABET, ENGLISH_ALPHABET, shuffleArray } from './data.js?v=43';
+import { ALPHABET_DATA, WORDS_DATA, WORDS_DATA_HARD, VOWELS, RUSSIAN_ALPHABET, POLISH_ALPHABET, ENGLISH_ALPHABET, shuffleArray } from './data.js?v=44';
 
 export const BUKVAR_STAGES = {
   ru: [
@@ -912,4 +912,101 @@ export function getLetterLesson(letter, lang = 'ru') {
     positionRounds,
     missingLetterRounds
   };
+}
+
+export function isBukvarFilterEnabled(playerId = null) {
+  try {
+    if (typeof localStorage === 'undefined') return false;
+    const rawActive = playerId || localStorage.getItem('reading_game_active_player') || 'player1';
+    const pid = rawActive === 'player2' ? 'player2' : 'player1';
+    const rawProfile = localStorage.getItem(`reading_game_profile_${pid}`);
+    if (!rawProfile) return false;
+    const parsed = JSON.parse(rawProfile);
+    return Boolean(parsed && parsed.bukvarFilter);
+  } catch (_) {
+    return false;
+  }
+}
+
+export function getBukvarAllowedLetters(lang = 'ru', masteredInput = null, { extraNext = 2, playerId = null } = {}) {
+  const stages = BUKVAR_STAGES[lang] || BUKVAR_STAGES.ru;
+  const flatLetters = stages.flatMap(s => s.letters.map(ch => String(ch).toUpperCase()));
+
+  let masteredSet = null;
+  if (masteredInput instanceof Set) {
+    masteredSet = new Set([...masteredInput].map(ch => String(ch).toUpperCase()));
+  } else if (Array.isArray(masteredInput)) {
+    masteredSet = new Set(masteredInput.map(ch => String(ch).toUpperCase()));
+  } else {
+    masteredSet = new Set();
+    try {
+      if (typeof localStorage !== 'undefined') {
+        const rawActive = playerId || localStorage.getItem('reading_game_active_player') || 'player1';
+        const pid = rawActive === 'player2' ? 'player2' : 'player1';
+        const raw = localStorage.getItem(`reading_game_${pid}_bukvar_mastered_${lang}`);
+        const parsed = raw ? JSON.parse(raw) : [];
+        if (Array.isArray(parsed)) {
+          parsed.forEach(ch => masteredSet.add(String(ch).toUpperCase()));
+        }
+      }
+    } catch (_) {}
+  }
+
+  const allowed = new Set(masteredSet);
+  let addedNext = 0;
+  for (const ch of flatLetters) {
+    if (!allowed.has(ch)) {
+      allowed.add(ch);
+      addedNext++;
+      if (addedNext >= extraNext) break;
+    }
+  }
+
+  if (allowed.size < 6 && stages[0] && Array.isArray(stages[0].letters)) {
+    for (const ch of stages[0].letters) {
+      allowed.add(String(ch).toUpperCase());
+    }
+  }
+  return allowed;
+}
+
+export function filterLettersByBukvar(items, getLetter, lang = 'ru', { masteredSet = null, minCount = 3, enabled = null } = {}) {
+  if (!Array.isArray(items) || items.length === 0) return items || [];
+  const active = enabled === null ? isBukvarFilterEnabled() : Boolean(enabled);
+  if (!active) return items;
+
+  const allowed = getBukvarAllowedLetters(lang, masteredSet);
+  const filtered = items.filter(item => allowed.has(String(getLetter(item) || '').toUpperCase()));
+  return filtered.length >= minCount ? filtered : items;
+}
+
+export function filterWordsByBukvar(words, getWord, lang = 'ru', { masteredSet = null, minCount = 4, enabled = null } = {}) {
+  if (!Array.isArray(words) || words.length === 0) return words || [];
+  const active = enabled === null ? isBukvarFilterEnabled() : Boolean(enabled);
+  if (!active) return words;
+
+  const matches = (allowedSet, w) => {
+    const clean = String(w || '').replace(/[\s·-]/g, '').toUpperCase();
+    if (!clean) return false;
+    for (const ch of clean) {
+      if (!allowedSet.has(ch)) return false;
+    }
+    return true;
+  };
+
+  const allowed = getBukvarAllowedLetters(lang, masteredSet);
+  let matched = words.filter(item => matches(allowed, getWord(item)));
+  if (matched.length >= minCount) return matched;
+
+  const stages = BUKVAR_STAGES[lang] || BUKVAR_STAGES.ru;
+  const progressive = new Set(allowed);
+  for (const stage of stages) {
+    for (const ch of stage.letters) {
+      progressive.add(String(ch).toUpperCase());
+    }
+    matched = words.filter(item => matches(progressive, getWord(item)));
+    if (matched.length >= minCount) return matched;
+  }
+
+  return matched.length >= minCount ? matched : words;
 }

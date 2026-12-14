@@ -6,11 +6,11 @@
 // 5. 🥁 Барабан слогов (отстукивание слогов в ритм)
 // 6. 🪞 Буквы-шалунишки (поиск и исправление отзеркаленных букв)
 
-import { VOWELS, shuffleArray } from './data.js?v=43';
-import { sound } from './audio.js?v=43';
-import { getOrderedAlphabetData } from './letter-lessons.js?v=43';
-import { SYLLABLE_WORDS_DATA } from './kocham-czytac.js?v=43';
-import { LetterTracer, loadTracedLetters, loadTracerPrefs } from './letter-tracer.js?v=43';
+import { VOWELS, shuffleArray } from './data.js?v=44';
+import { sound } from './audio.js?v=44';
+import { getOrderedAlphabetData, filterLettersByBukvar } from './letter-lessons.js?v=44';
+import { SYLLABLE_WORDS_DATA } from './kocham-czytac.js?v=44';
+import { LetterTracer, loadTracedLetters, loadTracerPrefs } from './letter-tracer.js?v=44';
 
 // ==========================================
 // 1. БАЗА ДАННЫХ ДЛЯ «МАГНИТА СЛОГОВ»
@@ -1273,8 +1273,13 @@ export class PracticeLabGame {
     return this.getCopy().blendRailHint;
   }
 
-  getBlendStats(lang = this.lang) {
+  getActiveBlendingSets(lang = this.lang) {
     const sets = BLENDING_SETS[lang] || BLENDING_SETS.ru;
+    return filterLettersByBukvar(sets, s => s.c, lang, { minCount: 2 });
+  }
+
+  getBlendStats(lang = this.lang) {
+    const sets = this.getActiveBlendingSets(lang);
     let totalPairs = 0;
     let donePairs = 0;
     const vowelTotals = new Map();
@@ -1520,8 +1525,10 @@ export class PracticeLabGame {
 
   attachBlendEvents() {
     const copy = this.getCopy();
-    const sets = BLENDING_SETS[this.lang] || BLENDING_SETS.ru;
-    const consObj = sets[this.blendConsIdx] || sets[0];
+    const sets = this.getActiveBlendingSets(this.lang);
+    const safeConsIdx = Math.min(this.blendConsIdx, sets.length - 1);
+    this.blendConsIdx = safeConsIdx;
+    const consObj = sets[safeConsIdx] || sets[0];
     const pair = consObj.pairs[this.blendPairIdx] || consObj.pairs[0];
     const mode = consObj.mode || 'cv';
     const isVC = mode === 'vc';

@@ -1,11 +1,14 @@
 // Модуль «Умные слова»: «Найди рифму», «Лишнее слово» и «Прочитай сам (Слово ➔ Картинка)»
-import { RHYMES_DATA, ODD_ONE_OUT_DATA, WORDS_DATA, shuffleArray } from './data.js?v=43';
-import { sound } from './audio.js?v=43';
+import { RHYMES_DATA, ODD_ONE_OUT_DATA, WORDS_DATA, WORDS_DATA_HARD, shuffleArray } from './data.js?v=44';
+import { sound } from './audio.js?v=44';
+import { recordAttempt, pickSmartCandidate, getCustomWordsForLang } from './learning-store.js?v=44';
+import { filterWordsByBukvar } from './letter-lessons.js?v=44';
 
 export class WordLogicGame {
   constructor(options = {}) {
     this.container = options.container;
     this.lang = options.lang || 'ru';
+    this.difficulty = (typeof localStorage !== 'undefined' && localStorage.getItem('ws_difficulty') === 'hard') ? 'hard' : 'easy';
     this.onStarEarned = options.onStarEarned || (() => {});
     this.onWinEffect = options.onWinEffect || (() => {});
 
@@ -18,11 +21,32 @@ export class WordLogicGame {
     this.shuffledRhymes = [];
     this.shuffledOdds = [];
     this.shuffledReadPool = [];
+    this.usedReadWords = new Set();
+    this.lastReadWord = '';
+    this.usedRhymeWords = new Set();
+    this.lastRhymeWord = '';
+    this.usedOddWords = new Set();
+    this.lastOddWord = '';
     this.currentReadRound = null;
+    this.currentRhymeRound = null;
+    this.currentOddRound = null;
     this.currentRhymeOptions = null;
     this.currentOddOptions = null;
     this.roundAnswered = false;
     this.nextTimer = null;
+  }
+
+  setDifficulty(diff, { rerender = false } = {}) {
+    const cleanDiff = diff === 'hard' ? 'hard' : 'easy';
+    if (this.difficulty === cleanDiff) return;
+    this.difficulty = cleanDiff;
+    this.usedReadWords.clear();
+    this.shuffledReadPool = shuffleArray(this.getReadPool());
+    this.currentReadRound = null;
+    if (rerender && this.subMode === 'read' && this.container) {
+      this.roundAnswered = false;
+      this.render();
+    }
   }
 
   stop() {
@@ -43,15 +67,55 @@ export class WordLogicGame {
   }
 
   resetDecks() {
-    this.shuffledRhymes = shuffleArray(RHYMES_DATA[this.lang]);
-    this.shuffledOdds = shuffleArray(ODD_ONE_OUT_DATA[this.lang]);
+    this.shuffledRhymes = shuffleArray(RHYMES_DATA[this.lang] || RHYMES_DATA.ru || []);
+    this.shuffledOdds = shuffleArray(ODD_ONE_OUT_DATA[this.lang] || ODD_ONE_OUT_DATA.ru || []);
     this.shuffledReadPool = shuffleArray(this.getReadPool());
+    this.usedReadWords.clear();
+    this.usedRhymeWords.clear();
+    this.usedOddWords.clear();
     this.currentRhymeIndex = 0;
     this.currentOddIndex = 0;
     this.currentReadIndex = 0;
     this.currentReadRound = null;
+    this.currentRhymeRound = null;
+    this.currentOddRound = null;
     this.currentRhymeOptions = null;
     this.currentOddOptions = null;
+  }
+
+  pickNextSmartItem(list, usedSet, lastKey, getKey) {
+    if (!Array.isArray(list) || list.length === 0) return null;
+    let avail = list.filter(x => !usedSet.has(getKey(x)) && getKey(x) !== lastKey);
+    if (avail.length === 0) {
+      usedSet.clear();
+      avail = list.filter(x => getKey(x) !== lastKey);
+      if (avail.length === 0) avail = list;
+    }
+    const chosen = pickSmartCandidate(avail, getKey, { kind: 'word', lang: this.lang }) || shuffleArray(avail)[0];
+    if (chosen) usedSet.add(getKey(chosen));
+    return chosen;
+  }
+
+  getRhymeRound() {
+    if (!this.currentRhymeRound) {
+      const list = this.shuffledRhymes.length ? this.shuffledRhymes : (RHYMES_DATA[this.lang] || []);
+      this.currentRhymeRound = this.pickNextSmartItem(list, this.usedRhymeWords, this.lastRhymeWord, r => r.target.word);
+      if (this.currentRhymeRound) {
+        this.lastRhymeWord = this.currentRhymeRound.target.word;
+      }
+    }
+    return this.currentRhymeRound;
+  }
+
+  getOddRound() {
+    if (!this.currentOddRound) {
+      const list = this.shuffledOdds.length ? this.shuffledOdds : (ODD_ONE_OUT_DATA[this.lang] || []);
+      this.currentOddRound = this.pickNextSmartItem(list, this.usedOddWords, this.lastOddWord, r => r.oddWord);
+      if (this.currentOddRound) {
+        this.lastOddWord = this.currentOddRound.oddWord;
+      }
+    }
+    return this.currentOddRound;
   }
 
   start() {
@@ -124,7 +188,7 @@ export class WordLogicGame {
   renderRhymeHTML() {
     const isRu = this.lang === 'ru';
     const isPl = this.lang === 'pl';
-    const round = this.shuffledRhymes[this.currentRhymeIndex % this.shuffledRhymes.length];
+    const round = this.getRhymeRound();
 
     // Варианты ответов: 1 правильный + дистракторы (перемешиваем заново для каждого раунда)
     if (!this.currentRhymeOptions) {
@@ -168,8 +232,10 @@ export class WordLogicGame {
 
     const isRu = this.lang === 'ru';
     const isPl = this.lang === 'pl';
-    const round = this.shuffledRhymes[this.currentRhymeIndex % this.shuffledRhymes.length];
+    const round = this.getRhymeRound();
     const feedbackEl = this.container.querySelector('#wl-feedback');
+
+    recordAttempt({ kind: 'word', lang: this.lang, item: round.target.word, ok: isCorrect, mode: 'words' });
 
     if (isCorrect) {
       this.roundAnswered = true;
@@ -190,10 +256,7 @@ export class WordLogicGame {
       this.nextTimer = setTimeout(() => {
         this.nextTimer = null;
         this.currentRhymeIndex++;
-        if (this.currentRhymeIndex >= this.shuffledRhymes.length) {
-          this.shuffledRhymes = shuffleArray(RHYMES_DATA[this.lang]);
-          this.currentRhymeIndex = 0;
-        }
+        this.currentRhymeRound = null;
         this.currentRhymeOptions = null;
         this.roundAnswered = false;
         this.render();
@@ -222,7 +285,7 @@ export class WordLogicGame {
   renderOddHTML() {
     const isRu = this.lang === 'ru';
     const isPl = this.lang === 'pl';
-    const round = this.shuffledOdds[this.currentOddIndex % this.shuffledOdds.length];
+    const round = this.getOddRound();
 
     if (!this.currentOddOptions) {
       this.currentOddOptions = shuffleArray(round.items);
@@ -260,8 +323,10 @@ export class WordLogicGame {
 
     const isRu = this.lang === 'ru';
     const isPl = this.lang === 'pl';
-    const round = this.shuffledOdds[this.currentOddIndex % this.shuffledOdds.length];
+    const round = this.getOddRound();
     const feedbackEl = this.container.querySelector('#wl-feedback');
+
+    recordAttempt({ kind: 'word', lang: this.lang, item: round.oddWord, ok: isOdd, mode: 'words' });
 
     if (isOdd) {
       this.roundAnswered = true;
@@ -281,10 +346,7 @@ export class WordLogicGame {
       this.nextTimer = setTimeout(() => {
         this.nextTimer = null;
         this.currentOddIndex++;
-        if (this.currentOddIndex >= this.shuffledOdds.length) {
-          this.shuffledOdds = shuffleArray(ODD_ONE_OUT_DATA[this.lang]);
-          this.currentOddIndex = 0;
-        }
+        this.currentOddRound = null;
         this.currentOddOptions = null;
         this.roundAnswered = false;
         this.render();
@@ -311,32 +373,62 @@ export class WordLogicGame {
   // РЕЖИМ: ПРОЧИТАЙ САМ (СЛОВО ➔ КАРТИНКА)
   // ==========================================
   getReadPool() {
-    const list = WORDS_DATA[this.lang] || WORDS_DATA['ru'] || [];
+    let list = [];
+    if (this.difficulty === 'hard') {
+      const hardPool = WORDS_DATA_HARD[this.lang] || [];
+      const normalPool = WORDS_DATA[this.lang] || [];
+      list = [...hardPool, ...normalPool.filter(w => w.word && w.word.length >= 5)];
+    } else {
+      const normalPool = WORDS_DATA[this.lang] || [];
+      list = normalPool.filter(w => w.word && w.word.length <= 5);
+    }
+    if (list.length === 0) {
+      list = WORDS_DATA[this.lang] || WORDS_DATA.ru || [];
+    }
+
+    const custom = getCustomWordsForLang(this.lang, this.difficulty, { maxLen: 12, allowSpaces: false });
+    if (custom.length > 0) {
+      list = [...list, ...custom];
+    }
+
+    const seenWords = new Set();
     const seenEmojis = new Set();
     const pool = [];
     for (const item of list) {
-      if (item.word && item.emoji && !seenEmojis.has(item.emoji)) {
-        seenEmojis.add(item.emoji);
-        pool.push(item);
-      }
+      if (!item || !item.word || !item.emoji) continue;
+      const wKey = String(item.word).toUpperCase();
+      if (seenWords.has(wKey) || seenEmojis.has(item.emoji)) continue;
+      seenWords.add(wKey);
+      seenEmojis.add(item.emoji);
+      pool.push(item);
     }
-    return pool;
+    return filterWordsByBukvar(pool, w => w.word, this.lang, { minCount: 4 });
   }
 
   getReadRound() {
     if (this.currentReadRound) {
       return this.currentReadRound;
     }
-    if (!this.shuffledReadPool || this.shuffledReadPool.length === 0) {
-      this.shuffledReadPool = shuffleArray(this.getReadPool());
+    const pool = this.getReadPool();
+    this.shuffledReadPool = pool;
+
+    let available = pool.filter(w => !this.usedReadWords.has(w.word) && w.word !== this.lastReadWord);
+    if (available.length === 0) {
+      this.usedReadWords.clear();
+      available = pool.filter(w => w.word !== this.lastReadWord);
+      if (available.length === 0) available = pool;
     }
 
-    const pool = this.shuffledReadPool;
-    const targetIdx = this.currentReadIndex % pool.length;
-    const target = pool[targetIdx];
+    const customAvail = available.filter(w => w.isCustom);
+    const target = (customAvail.length > 0 && Math.random() < 0.3)
+      ? shuffleArray(customAvail)[0]
+      : (pickSmartCandidate(available, w => w.word, { kind: 'word', lang: this.lang }) || shuffleArray(available)[0]);
 
-    // 3 случайных дистрактора с другими эмодзи
-    const otherItems = shuffleArray(pool.filter((_, idx) => idx !== targetIdx));
+    this.lastReadWord = target.word;
+    this.usedReadWords.add(target.word);
+
+    // 3 случайных дистрактора с другими словами и эмодзи
+    const otherItems = shuffleArray(pool.filter(w => w.word !== target.word && w.emoji !== target.emoji));
     const distractors = otherItems.slice(0, 3);
 
     const options = shuffleArray([target, ...distractors]);
@@ -394,6 +486,8 @@ export class WordLogicGame {
     const round = this.currentReadRound;
     const feedbackEl = this.container.querySelector('#wl-feedback');
 
+    recordAttempt({ kind: 'word', lang: this.lang, item: round.target.word, ok: isCorrect, mode: 'words' });
+
     if (isCorrect) {
       this.roundAnswered = true;
       btn.classList.add('correct');
@@ -414,10 +508,6 @@ export class WordLogicGame {
       this.nextTimer = setTimeout(() => {
         this.nextTimer = null;
         this.currentReadIndex++;
-        if (this.currentReadIndex >= this.shuffledReadPool.length) {
-          this.shuffledReadPool = shuffleArray(this.getReadPool());
-          this.currentReadIndex = 0;
-        }
         this.currentReadRound = null;
         this.roundAnswered = false;
         this.render();
@@ -449,7 +539,7 @@ export class WordLogicGame {
 
     if (this.subMode === 'rhyme') {
       const targetCard = this.container.querySelector('#wl-target-rhyme');
-      const round = this.shuffledRhymes[this.currentRhymeIndex % this.shuffledRhymes.length];
+      const round = this.getRhymeRound();
 
       if (targetCard) {
         targetCard.addEventListener('click', () => {

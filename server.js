@@ -416,6 +416,7 @@ function sanitizeProfile(raw, id) {
   const theme = ALLOWED_THEMES.has(src.theme) ? src.theme : 'day';
   const srRaw = Number(src.speechRate);
   const speechRate = ALLOWED_SPEECH_RATES.has(srRaw) ? srRaw : 1;
+  const bukvarFilter = Boolean(src.bukvarFilter);
   const updatedRaw = Number(src.updatedAt);
   const updatedAt = Number.isFinite(updatedRaw) && updatedRaw > 0 ? Math.floor(updatedRaw) : 0;
 
@@ -431,6 +432,7 @@ function sanitizeProfile(raw, id) {
     lastMode,
     theme,
     speechRate,
+    bukvarFilter,
     updatedAt
   };
 }
@@ -447,7 +449,8 @@ function isEffectivelyEmpty(p, id) {
     && p.lang === 'ru'
     && p.difficulty === 'easy'
     && p.theme === 'day'
-    && (p.speechRate === undefined || p.speechRate === 1);
+    && (p.speechRate === undefined || p.speechRate === 1)
+    && !p.bukvarFilter;
 }
 
 function mergeProfileWithWinner(existingRaw, incomingRaw, id) {

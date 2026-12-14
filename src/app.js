@@ -1,15 +1,15 @@
 // Главный модуль приложения: Управление режимами, языками, звездами и конфетти
-import { AlphabetGame } from './alphabet.js?v=43';
-import { ReadingHubGame } from './reading-hub.js?v=43';
-import { WordsHubGame } from './words-hub.js?v=43';
-import { WordTranslateGame } from './word-translate.js?v=43';
-import { sound } from './audio.js?v=43';
-import { PRAISE_PHRASES } from './data.js?v=43';
-import { StickersAlbum } from './stickers.js?v=43';
-import { FamilySyncManager } from './sync.js?v=43';
-import { VoicePraiseManager } from './voice-praise.js?v=43';
-import { ParentDashboard } from './parent-dashboard.js?v=43';
-import { recordStarsActivity, syncCustomWordsWithServer } from './learning-store.js?v=43';
+import { AlphabetGame } from './alphabet.js?v=44';
+import { ReadingHubGame } from './reading-hub.js?v=44';
+import { WordsHubGame } from './words-hub.js?v=44';
+import { WordTranslateGame } from './word-translate.js?v=44';
+import { sound } from './audio.js?v=44';
+import { PRAISE_PHRASES } from './data.js?v=44';
+import { StickersAlbum } from './stickers.js?v=44';
+import { FamilySyncManager } from './sync.js?v=44';
+import { VoicePraiseManager } from './voice-praise.js?v=44';
+import { ParentDashboard } from './parent-dashboard.js?v=44';
+import { recordStarsActivity, syncCustomWordsWithServer } from './learning-store.js?v=44';
 
 const ALLOWED_SPEECH_RATES = [0.85, 1, 1.1];
 
@@ -182,6 +182,7 @@ class App {
     if (!['day', 'forest', 'cozy', 'space'].includes(base.theme)) base.theme = fallback.theme || 'day';
     const srNum = Number(base.speechRate);
     base.speechRate = ALLOWED_SPEECH_RATES.includes(srNum) ? srNum : (fallback.speechRate || 1);
+    base.bukvarFilter = Boolean(base.bukvarFilter);
     const sanitizedLedger = this.sanitizeStarsLedger(raw && raw.starsLedger);
     base.starsLedger = sanitizedLedger;
     base.stars = sanitizedLedger
@@ -197,7 +198,8 @@ class App {
       || base.lang !== 'ru'
       || base.difficulty !== 'easy'
       || base.theme !== 'day'
-      || base.speechRate !== 1;
+      || base.speechRate !== 1
+      || base.bukvarFilter;
     const rawUpdated = Number(raw && raw.updatedAt);
     if (Number.isFinite(rawUpdated) && rawUpdated > 0) {
       base.updatedAt = Math.floor(rawUpdated);
@@ -241,8 +243,8 @@ class App {
     this.migrateLegacyProgressToPlayer1();
     const legacyStars = parseInt(localStorage.getItem('reading_game_stars') || '0', 10) || 0;
     const defaultProfiles = {
-      player1: { id: 'player1', name: 'Игрок 1', avatar: '👦', stars: legacyStars, stickers: [], lang: 'ru', difficulty: 'easy', lastMode: 'words', theme: 'day', speechRate: 1, updatedAt: 0 },
-      player2: { id: 'player2', name: 'Игрок 2', avatar: '🦁', stars: 0, stickers: [], lang: 'ru', difficulty: 'easy', lastMode: 'words', theme: 'day', speechRate: 1, updatedAt: 0 }
+      player1: { id: 'player1', name: 'Игрок 1', avatar: '👦', stars: legacyStars, stickers: [], lang: 'ru', difficulty: 'easy', lastMode: 'words', theme: 'day', speechRate: 1, bukvarFilter: false, updatedAt: 0 },
+      player2: { id: 'player2', name: 'Игрок 2', avatar: '🦁', stars: 0, stickers: [], lang: 'ru', difficulty: 'easy', lastMode: 'words', theme: 'day', speechRate: 1, bukvarFilter: false, updatedAt: 0 }
     };
 
     let p1 = null;
@@ -419,6 +421,24 @@ class App {
     this.updateProfilesUI();
   }
 
+  setProfileBukvarFilter(enabled) {
+    const val = Boolean(enabled);
+    const profile = this.profiles && this.profiles[this.activePlayerId];
+    if (profile) {
+      profile.bukvarFilter = val;
+      this.saveProfile(this.activePlayerId);
+    }
+    sound.playLetterClick();
+    this.updateProfilesUI();
+    if (this.currentMode === 'words' && this.wordsHub) {
+      this.wordsHub.restartCurrentGame();
+    } else if (this.currentMode === 'letters' && this.alphabetGame) {
+      this.alphabetGame.start();
+    } else if (this.currentMode === 'reading' && this.readingHub) {
+      this.readingHub.start();
+    }
+  }
+
   updateAlbumBadge() {
     const countEl = document.getElementById('header-album-text');
     const albumBtn = document.getElementById('btn-album');
@@ -459,7 +479,7 @@ class App {
       if (meta) {
         const flag = p.lang === 'pl' ? '🇵🇱' : (p.lang === 'en' ? '🇬🇧' : '🇷🇺');
         const diffIcon = p.difficulty === 'hard' ? '🚀' : '🐣';
-        meta.textContent = `${flag} ${diffIcon}`;
+        meta.textContent = `${flag} ${diffIcon}${p.bukvarFilter ? ' 📕' : ''}`;
       }
 
       const isActive = (this.activePlayerId === id);
@@ -487,7 +507,7 @@ class App {
       if (whoNm) whoNm.textContent = p.name;
       if (whoSt) whoSt.textContent = p.stars;
       if (whoStk) whoStk.textContent = `${stickerCount}/${stickerTotal}`;
-      if (whoMeta) whoMeta.textContent = `${flag} ${diffIcon}`;
+      if (whoMeta) whoMeta.textContent = `${flag} ${diffIcon}${p.bukvarFilter ? ' 📕' : ''}`;
     });
 
     // Поле ввода имени активного игрока
@@ -496,7 +516,7 @@ class App {
       nameInput.value = current.name;
     }
 
-    // Подсветка уровня сложности и скорости озвучки активного игрока
+    // Подсветка уровня сложности, скорости озвучки и фильтра Букваря активного игрока
     const btnDiffEasy = document.getElementById('btn-profile-diff-easy');
     const btnDiffHard = document.getElementById('btn-profile-diff-hard');
     if (btnDiffEasy) btnDiffEasy.classList.toggle('active', current.difficulty !== 'hard');
@@ -506,6 +526,11 @@ class App {
     document.querySelectorAll('.profile-speed-btn').forEach(btn => {
       btn.classList.toggle('active', Number(btn.dataset.speechRate) === currentRate);
     });
+
+    const btnBukvarAll = document.getElementById('btn-profile-bukvar-all');
+    const btnBukvarStage = document.getElementById('btn-profile-bukvar-stage');
+    if (btnBukvarAll) btnBukvarAll.classList.toggle('active', !current.bukvarFilter);
+    if (btnBukvarStage) btnBukvarStage.classList.toggle('active', Boolean(current.bukvarFilter));
 
     const vpP1 = document.getElementById('vp-target-p1');
     const vpP2 = document.getElementById('vp-target-p2');
@@ -647,7 +672,7 @@ class App {
       || location.hostname === '127.0.0.1';
     if (!isSecure) return;
     window.addEventListener('load', () => {
-      navigator.serviceWorker.register('./sw.js?v=43').catch(() => {});
+      navigator.serviceWorker.register('./sw.js?v=44').catch(() => {});
     });
   }
 
@@ -1156,6 +1181,9 @@ class App {
     document.querySelectorAll('.profile-speed-btn').forEach(btn => {
       btn.addEventListener('click', () => this.setProfileSpeechRate(btn.dataset.speechRate));
     });
+    document.querySelectorAll('.profile-bukvar-btn').forEach(btn => {
+      btn.addEventListener('click', () => this.setProfileBukvarFilter(btn.dataset.bukvarFilter === '1'));
+    });
 
     // Кнопки выбора профиля
     const btnSelectP1 = document.getElementById('select-player1');
@@ -1655,6 +1683,14 @@ class App {
     if (speedSlow) speedSlow.textContent = isRu ? '🐢 Медленно' : (isPl ? '🐢 Wolno' : '🐢 Slow');
     if (speedNormal) speedNormal.textContent = isRu ? '🙂 Обычно' : (isPl ? '🙂 Normalnie' : '🙂 Normal');
     if (speedFast) speedFast.textContent = isRu ? '⚡ Бодро' : (isPl ? '⚡ Szybko' : '⚡ Lively');
+    const bukvarLabel = document.getElementById('profile-bukvar-label');
+    if (bukvarLabel) {
+      bukvarLabel.textContent = isRu ? 'Фильтр букв в играх:' : (isPl ? 'Zakres liter w grach:' : 'Letter pool filter:');
+    }
+    const btnBukvarAll = document.getElementById('btn-profile-bukvar-all');
+    const btnBukvarStage = document.getElementById('btn-profile-bukvar-stage');
+    if (btnBukvarAll) btnBukvarAll.textContent = isRu ? '🌈 Все буквы' : (isPl ? '🌈 Wszystkie litery' : '🌈 All letters');
+    if (btnBukvarStage) btnBukvarStage.textContent = isRu ? '📕 По Букварю' : (isPl ? '📕 Wg Elementarza' : '📕 By Primer');
 
     const vpSectionLbl = document.getElementById('settings-vp-label');
     if (vpSectionLbl) {

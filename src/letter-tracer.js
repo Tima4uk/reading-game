@@ -1,7 +1,7 @@
 // Переиспользуемый модуль «Прописи» (Canvas Letter Tracer)
 // Позволяет обводить букву пальцем или мышкой по пунктирному контуру с проверкой заполнения
 
-import { sound } from './audio.js?v=43';
+import { sound } from './audio.js?v=44';
 
 export const TRACER_COLORS = [
   { hex: '#f43f5e', names: { ru: 'Розовый мелок', pl: 'Różowa kredka', en: 'Pink crayon' } },
@@ -217,6 +217,54 @@ export function extractStrokeCheckpoints(rgbaData, size = MASK_SIZE, spacing = C
   return checkpoints;
 }
 
+export function computeStartGuide(checkpoints, spacing = CHECKPOINT_SPACING) {
+  if (!Array.isArray(checkpoints) || checkpoints.length === 0) return null;
+
+  let startIdx = 0;
+  let bestScore = Infinity;
+  for (let i = 0; i < checkpoints.length; i++) {
+    const pt = checkpoints[i];
+    const score = pt.y * 1.45 + pt.x * 0.55;
+    if (score < bestScore) {
+      bestScore = score;
+      startIdx = i;
+    }
+  }
+
+  const startPt = checkpoints[startIdx];
+  const trailPts = [{ x: startPt.x, y: startPt.y }];
+  const visited = new Set([startIdx]);
+  const maxStepDist = spacing * 2.6;
+
+  let cur = startPt;
+  for (let step = 0; step < 5; step++) {
+    let nextIdx = -1;
+    let nextScore = Infinity;
+    for (let i = 0; i < checkpoints.length; i++) {
+      if (visited.has(i)) continue;
+      const cand = checkpoints[i];
+      const dist = Math.hypot(cand.x - cur.x, cand.y - cur.y);
+      if (dist > maxStepDist) continue;
+      const dirBias = Math.max(0, cand.y - cur.y) * 0.2 + Math.max(0, cand.x - cur.x) * 0.08;
+      const candScore = dist - dirBias;
+      if (candScore < nextScore) {
+        nextScore = candScore;
+        nextIdx = i;
+      }
+    }
+    if (nextIdx === -1) break;
+    visited.add(nextIdx);
+    cur = checkpoints[nextIdx];
+    trailPts.push({ x: cur.x, y: cur.y });
+  }
+
+  const angleDeg = trailPts.length >= 2
+    ? Math.round((Math.atan2(trailPts[1].y - trailPts[0].y, trailPts[1].x - trailPts[0].x) * 180) / Math.PI)
+    : 90;
+
+  return { startPt, trailPts, angleDeg };
+}
+
 export function computeOffTrackLimits(targetCount) {
   const safeCount = Math.max(0, Number(targetCount) || 0);
   return {
@@ -372,6 +420,7 @@ export class LetterTracer {
     this.targetIndices = [];
     this.targetCount = 0;
     this.checkpoints = [];
+    this.startGuide = null;
     this.glyphLayout = null;
     this.glyphMask = new Uint8Array(MASK_SIZE * MASK_SIZE);
     this.toleranceMask = new Uint8Array(MASK_SIZE * MASK_SIZE);
@@ -380,6 +429,7 @@ export class LetterTracer {
     this.ctx = null;
     this.paintCtx = null;
     this.demoTimer = null;
+    this.demoRafId = null;
     this.speakTimer = null;
     this.settleTimer = null;
     this.guideHighlightActive = false;
@@ -426,6 +476,7 @@ export class LetterTracer {
     saveTracerPrefs({ letterCase: this.letterCase, letterStyle: this.letterStyle });
 
     this.clearSettleTimer();
+    this.stopGuideAnimation();
     this.clearMissedHints();
     if (this.demoTimer) {
       clearTimeout(this.demoTimer);
@@ -463,6 +514,34 @@ export class LetterTracer {
       clearTimeout(this.settleTimer);
       this.settleTimer = null;
     }
+  }
+
+  stopGuideAnimation() {
+    if (this.demoRafId !== null && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(this.demoRafId);
+    }
+    this.demoRafId = null;
+    const layer = this.container && this.container.querySelector('#lt-hint-layer');
+    if (layer) {
+      layer.querySelectorAll('.lt-guide-runner').forEach(el => el.remove());
+    }
+  }
+
+  renderStartGuide() {
+    const layer = this.container && this.container.querySelector('#lt-hint-layer');
+    if (!layer) return;
+    layer.querySelectorAll('.lt-start-dot').forEach(el => el.remove());
+    if (this.hasDrawn || this.completed || !this.startGuide || !this.startGuide.startPt) return;
+
+    const { startPt, angleDeg } = this.startGuide;
+    const left = ((startPt.x / MASK_SIZE) * 100).toFixed(2);
+    const top = ((startPt.y / MASK_SIZE) * 100).toFixed(2);
+    const dot = document.createElement('span');
+    dot.className = 'lt-start-dot';
+    dot.style.left = `${left}%`;
+    dot.style.top = `${top}%`;
+    dot.innerHTML = `<span class="lt-start-arrow" style="transform: rotate(${angleDeg}deg)">➔</span>`;
+    layer.appendChild(dot);
   }
 
   clearMissedHints() {
@@ -510,6 +589,7 @@ export class LetterTracer {
       if (this.destroyed || this.hasDrawn || this.completed || !this.canvasEl) return;
       this.buildMasks();
       this.drawBaseGuide();
+      this.renderStartGuide();
     }).catch(() => {});
   }
 
@@ -633,6 +713,7 @@ export class LetterTracer {
     this.buildMasks();
     this.clearPaintMask();
     this.drawBaseGuide();
+    this.renderStartGuide();
   }
 
   computeFittedGlyphLayout(ctx, glyph, spec) {
@@ -732,6 +813,7 @@ export class LetterTracer {
     this.targetIndices = indices;
     this.targetCount = indices.length;
     this.checkpoints = extractStrokeCheckpoints(gData, MASK_SIZE, spec.checkpointSpacing);
+    this.startGuide = computeStartGuide(this.checkpoints, spec.checkpointSpacing);
 
     const tCtx = this.toleranceCanvas.getContext('2d', { willReadFrequently: true });
     tCtx.clearRect(0, 0, MASK_SIZE, MASK_SIZE);
@@ -1152,24 +1234,63 @@ export class LetterTracer {
       return;
     }
 
+    this.stopGuideAnimation();
     if (this.demoTimer) clearTimeout(this.demoTimer);
     this.guideHighlightActive = true;
     this.drawBaseGuide();
+    this.renderStartGuide();
     const boxEl = this.container.querySelector('#lt-canvas-box');
     if (boxEl) boxEl.classList.add('guide-flash');
 
+    const layer = this.container.querySelector('#lt-hint-layer');
+    const trail = this.startGuide && this.startGuide.trailPts ? this.startGuide.trailPts : [];
+    if (layer && trail.length >= 2 && typeof requestAnimationFrame === 'function') {
+      const runner = document.createElement('span');
+      runner.className = 'lt-guide-runner';
+      layer.appendChild(runner);
+      const startTime = performance.now();
+      const durationMs = 860;
+      const stepFrame = (now) => {
+        if (this.destroyed || this.hasDrawn || this.completed) {
+          runner.remove();
+          this.demoRafId = null;
+          return;
+        }
+        const t = Math.min(1, (now - startTime) / durationMs);
+        const segFloat = t * (trail.length - 1);
+        const idx = Math.min(trail.length - 2, Math.floor(segFloat));
+        const localT = segFloat - idx;
+        const p0 = trail[idx];
+        const p1 = trail[idx + 1];
+        const x = p0.x + (p1.x - p0.x) * localT;
+        const y = p0.y + (p1.y - p0.y) * localT;
+        runner.style.left = `${((x / MASK_SIZE) * 100).toFixed(2)}%`;
+        runner.style.top = `${((y / MASK_SIZE) * 100).toFixed(2)}%`;
+        if (t < 1) {
+          this.demoRafId = requestAnimationFrame(stepFrame);
+        } else {
+          runner.remove();
+          this.demoRafId = null;
+        }
+      };
+      this.demoRafId = requestAnimationFrame(stepFrame);
+    }
+
     this.demoTimer = setTimeout(() => {
       this.demoTimer = null;
+      this.stopGuideAnimation();
       this.guideHighlightActive = false;
       if (boxEl) boxEl.classList.remove('guide-flash');
       if (!this.hasDrawn && !this.completed && !this.destroyed) {
         this.drawBaseGuide();
+        this.renderStartGuide();
       }
     }, 900);
   }
 
   clear() {
     this.clearSettleTimer();
+    this.stopGuideAnimation();
     this.clearMissedHints();
     if (this.demoTimer) {
       clearTimeout(this.demoTimer);
@@ -1189,6 +1310,7 @@ export class LetterTracer {
 
     this.clearPaintMask();
     this.drawBaseGuide();
+    this.renderStartGuide();
 
     const copy = this.getCopy();
     const pctEl = this.container.querySelector('#lt-pct-val');
@@ -1213,6 +1335,7 @@ export class LetterTracer {
 
   setLetter(letter, soundType = 'consonant') {
     this.clearSettleTimer();
+    this.stopGuideAnimation();
     this.clearMissedHints();
     if (this.demoTimer) {
       clearTimeout(this.demoTimer);
@@ -1303,6 +1426,7 @@ export class LetterTracer {
 
       e.preventDefault();
       this.clearSettleTimer();
+      this.stopGuideAnimation();
       this.clearMissedHints();
       this.isDrawing = true;
       this.hasDrawn = true;
@@ -1361,6 +1485,7 @@ export class LetterTracer {
   destroy() {
     this.destroyed = true;
     this.clearSettleTimer();
+    this.stopGuideAnimation();
     this.clearMissedHints();
     if (this.demoTimer) {
       clearTimeout(this.demoTimer);

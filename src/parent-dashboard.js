@@ -1,10 +1,11 @@
 // Кабинет родителя (/parent): статистика двух сыновей, умное повторение и свой словарь семьи
 
-import { sound } from './audio.js?v=43';
+import { sound } from './audio.js?v=44';
 import {
   loadLearningStats,
   clearLearningStats,
   computeStreak,
+  computeGentleWeeklyStreak,
   getLast7DaysActivity,
   getWeakItems,
   getStrongItems,
@@ -13,7 +14,7 @@ import {
   deleteCustomWord,
   uploadCustomWord,
   syncCustomWordsWithServer
-} from './learning-store.js?v=43';
+} from './learning-store.js?v=44';
 
 const PARENT_GATE_KEY = 'reading_game_parent_unlocked';
 const CUSTOM_WORD_EMOJIS = ['⭐', '🐱', '🐶', '🦕', '🚀', '🚗', '⚽', '🍕', '🎂', '👨‍👩‍👦', '🧸', '🏠', '🌈', '🎸'];
@@ -38,6 +39,7 @@ const COPY = {
     tabReview: '🎯 Повторение',
     tabWords: '📝 Свой словарь',
     streakDays: (n) => `🔥 ${n} дн.`,
+    weeklyStreak: (w, cur, target) => w > 0 ? `🔥 ${w} нед. · ${cur}/${target} дн.` : `🔥 ${cur}/${target} дн. на нед.`,
     stars: 'Звёзды',
     stickers: 'Наклейки',
     primer: 'Букварь',
@@ -78,6 +80,7 @@ const COPY = {
     tabReview: '🎯 Powtórki',
     tabWords: '📝 Własne słowa',
     streakDays: (n) => `🔥 ${n} dni`,
+    weeklyStreak: (w, cur, target) => w > 0 ? `🔥 ${w} tyg. · ${cur}/${target} dni` : `🔥 ${cur}/${target} dni w tyg.`,
     stars: 'Gwiazdki',
     stickers: 'Naklejki',
     primer: 'Elementarz',
@@ -118,6 +121,7 @@ const COPY = {
     tabReview: '🎯 Practice',
     tabWords: '📝 Custom Words',
     streakDays: (n) => `🔥 ${n}d streak`,
+    weeklyStreak: (w, cur, target) => w > 0 ? `🔥 ${w}w · ${cur}/${target}d` : `🔥 ${cur}/${target}d this week`,
     stars: 'Stars',
     stickers: 'Stickers',
     primer: 'Primer',
@@ -313,7 +317,8 @@ export class ParentDashboard {
     const blitzBest = prog.blitzBest || 0;
     const stickerCount = Array.isArray(profile.stickers) ? profile.stickers.length : 0;
     const stickerTotal = this.app && this.app.stickersAlbum ? this.app.stickersAlbum.getTotalCount() : 24;
-    const streak = computeStreak(stats.daily);
+    const weekly = computeGentleWeeklyStreak(stats.daily);
+    const streakLabel = copy.weeklyStreak(weekly.weeks, weekly.currentWeekDays, weekly.targetDays);
     const week = getLast7DaysActivity(stats.daily);
     const maxActs = Math.max(1, ...week.map((d) => Math.max(d.acts, d.stars)));
 
@@ -335,7 +340,7 @@ export class ParentDashboard {
               <div class="parent-son-meta">${flag} · ${profile.difficulty === 'hard' ? copy.cwLevelHard : copy.cwLevelEasy}</div>
             </div>
           </div>
-          <span class="parent-streak-pill">${copy.streakDays(streak)}</span>
+          <span class="parent-streak-pill ${weekly.currentWeekComplete ? 'is-week-done' : ''}" title="${copy.streakDays(weekly.dailyStreak)}">${streakLabel}</span>
         </div>
 
         <div class="parent-stat-grid">
