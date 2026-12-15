@@ -1,8 +1,8 @@
 // Хранилище статистики обучения, умного повторения трудных букв/слов и своего словаря семьи
 
-import { resolveApiBase } from './sync.js?v=45';
-import { shuffleArray } from './data.js?v=45';
-import { getActivePlayerId } from './player-context.js?v=45';
+import { resolveApiBase } from './sync.js?v=46';
+import { shuffleArray } from './data.js?v=46';
+import { getActivePlayerId } from './player-context.js?v=46';
 
 export { getActivePlayerId };
 
@@ -11,7 +11,7 @@ const CUSTOM_WORDS_DELETED_KEY = 'reading_game_cw_deleted_ids';
 const MAX_STATS_ITEMS = 200;
 const MAX_DAILY_DAYS = 60;
 const MAX_CUSTOM_WORDS = 60;
-const MODES = ['letters', 'reading', 'words', 'translate'];
+const MODES = ['letters', 'reading', 'books', 'words', 'translate'];
 const DATE_KEY_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 const STAT_ITEM_KEY_REGEX = /^(letter|word|translate):[a-z]{2}(-[a-z]{2})?:.{1,32}$/;
 
@@ -147,7 +147,7 @@ function ensureDailyDay(stats, dateKey = getTodayKey()) {
       ok: 0,
       err: 0,
       stars: 0,
-      modes: { letters: 0, reading: 0, words: 0, translate: 0 }
+      modes: { letters: 0, reading: 0, books: 0, words: 0, translate: 0 }
     };
   }
   return stats.daily[dateKey];

@@ -1,25 +1,27 @@
 // Главный модуль приложения: Управление режимами, языками, звездами и конфетти
-import { AlphabetGame } from './alphabet.js?v=45';
-import { ReadingHubGame } from './reading-hub.js?v=45';
-import { WordsHubGame } from './words-hub.js?v=45';
-import { WordTranslateGame } from './word-translate.js?v=45';
-import { sound } from './audio.js?v=45';
-import { PRAISE_PHRASES } from './data.js?v=45';
-import { StickersAlbum } from './stickers.js?v=45';
-import { FamilySyncManager } from './sync.js?v=45';
-import { VoicePraiseManager } from './voice-praise.js?v=45';
-import { loadLearningStats, recordStarsActivity, syncCustomWordsWithServer } from './learning-store.js?v=45';
+import { AlphabetGame } from './alphabet.js?v=46';
+import { ReadingHubGame } from './reading-hub.js?v=46';
+import { BooksHubGame } from './books-hub.js?v=46';
+import { WordsHubGame } from './words-hub.js?v=46';
+import { WordTranslateGame } from './word-translate.js?v=46';
+import { sound } from './audio.js?v=46';
+import { PRAISE_PHRASES } from './data.js?v=46';
+import { StickersAlbum } from './stickers.js?v=46';
+import { FamilySyncManager } from './sync.js?v=46';
+import { VoicePraiseManager } from './voice-praise.js?v=46';
+import { loadLearningStats, recordStarsActivity, syncCustomWordsWithServer } from './learning-store.js?v=46';
 import {
   CompanionModal,
+  DailyMissionModal,
   loadPetState,
   getPetStage,
+  renderPetSVG,
   PET_SPECIES,
   addPetXp,
   computeDailyQuestState,
   loadDailyQuestClaims,
-  claimDailyQuestReward,
   getTodayContinueRecommendation
-} from './companion.js?v=45';
+} from './companion.js?v=46';
 
 const ALLOWED_SPEECH_RATES = [0.85, 1, 1.1];
 
@@ -193,7 +195,7 @@ class App {
     if (!Array.isArray(base.stickers)) base.stickers = [];
     if (!['ru', 'pl', 'en'].includes(base.lang)) base.lang = fallback.lang;
     if (base.difficulty !== 'hard' && base.difficulty !== 'easy') base.difficulty = fallback.difficulty;
-    if (!['letters', 'reading', 'words', 'translate'].includes(base.lastMode)) base.lastMode = fallback.lastMode;
+    if (!['letters', 'reading', 'books', 'words', 'translate'].includes(base.lastMode)) base.lastMode = fallback.lastMode;
     if (!['day', 'forest', 'cozy', 'space'].includes(base.theme)) base.theme = fallback.theme || 'day';
     const srNum = Number(base.speechRate);
     base.speechRate = ALLOWED_SPEECH_RATES.includes(srNum) ? srNum : (fallback.speechRate || 1);
@@ -310,7 +312,7 @@ class App {
     this.stars = p.stars || 0;
     const targetLang = ['ru', 'pl', 'en'].includes(p.lang) ? p.lang : 'ru';
     const targetDiff = p.difficulty === 'hard' ? 'hard' : 'easy';
-    const targetMode = ['letters', 'reading', 'words', 'translate'].includes(p.lastMode) ? p.lastMode : 'words';
+    const targetMode = ['letters', 'reading', 'books', 'words', 'translate'].includes(p.lastMode) ? p.lastMode : 'words';
 
     this.currentLang = targetLang;
     this.currentMode = targetMode;
@@ -337,13 +339,16 @@ class App {
       if (this.readingHub.practiceGame && typeof this.readingHub.practiceGame.loadCompletedBlends === 'function') {
         this.readingHub.practiceGame.completedBlends = this.readingHub.practiceGame.loadCompletedBlends();
       }
-      if (this.readingHub.workbooksGame && typeof this.readingHub.workbooksGame.loadProgress === 'function') {
-        this.readingHub.workbooksGame.loadProgress();
+    }
+    if (this.booksHub) {
+      this.booksHub.lang = targetLang;
+      if (this.booksHub.workbooksGame && typeof this.booksHub.workbooksGame.loadProgress === 'function') {
+        this.booksHub.workbooksGame.loadProgress();
       }
-      if (this.readingHub.afterPrimerGame && typeof this.readingHub.afterPrimerGame.reloadFromStorage === 'function') {
-        this.readingHub.afterPrimerGame.reloadFromStorage();
-      } else if (this.readingHub.afterPrimerGame && typeof this.readingHub.afterPrimerGame.loadCompleted === 'function') {
-        this.readingHub.afterPrimerGame.completedStories = this.readingHub.afterPrimerGame.loadCompleted();
+      if (this.booksHub.afterPrimerGame && typeof this.booksHub.afterPrimerGame.reloadFromStorage === 'function') {
+        this.booksHub.afterPrimerGame.reloadFromStorage();
+      } else if (this.booksHub.afterPrimerGame && typeof this.booksHub.afterPrimerGame.loadCompleted === 'function') {
+        this.booksHub.afterPrimerGame.completedStories = this.booksHub.afterPrimerGame.loadCompleted();
       }
     }
     if (this.wordTranslate) {
@@ -424,6 +429,7 @@ class App {
       }
     }
     this.updateProfilesUI();
+    this.renderDailyHubBar();
   }
 
   setProfileSpeechRate(rate) {
@@ -584,6 +590,7 @@ class App {
     this.btnLangEn = document.getElementById('btn-lang-en');
     this.btnModeLetters = document.getElementById('tab-letters');
     this.btnModeReading = document.getElementById('tab-reading');
+    this.btnModeBooks = document.getElementById('tab-books');
     this.btnModeWords = document.getElementById('tab-words');
     this.btnModeTranslate = document.getElementById('tab-translate');
     this.btnSound = document.getElementById('btn-sound');
@@ -600,12 +607,19 @@ class App {
     }
 
     this.petModal = document.getElementById('pet-modal');
+    this.dailyMissionModalEl = document.getElementById('daily-mission-modal');
     this.btnPet = document.getElementById('btn-pet');
     this.dailyHubEl = document.getElementById('daily-hub-bar');
     if (this.petModal) {
       this.companionModal = new CompanionModal({
         app: this,
         modalEl: this.petModal
+      });
+    }
+    if (this.dailyMissionModalEl) {
+      this.dailyMissionModal = new DailyMissionModal({
+        app: this,
+        modalEl: this.dailyMissionModalEl
       });
     }
 
@@ -617,10 +631,9 @@ class App {
     const emojiEl = document.getElementById('header-pet-emoji');
     const stageEl = document.getElementById('header-pet-stage');
     const pet = loadPetState(this.activePlayerId);
-    const spec = PET_SPECIES.find(s => s.id === pet.species) || PET_SPECIES[0];
     const st = getPetStage(pet.xp);
-    if (emojiEl) emojiEl.textContent = spec.emoji;
-    if (stageEl) stageEl.textContent = st.badge;
+    if (emojiEl) emojiEl.innerHTML = renderPetSVG(pet.species, st.stage, { size: 24 });
+    if (stageEl) stageEl.textContent = `${st.badge}`;
   }
 
   openBukvarLetter(letter) {
@@ -654,70 +667,46 @@ class App {
     const el = this.dailyHubEl;
     if (!el) return;
     const pid = this.activePlayerId || 'player1';
+    const profile = (this.profiles && this.profiles[pid]) || {};
+    const difficulty = profile.difficulty === 'hard' ? 'hard' : 'easy';
     const lang = this.currentLang || 'ru';
     const isRu = lang === 'ru';
     const isPl = lang === 'pl';
 
-    let collapsed = false;
-    try {
-      collapsed = typeof sessionStorage !== 'undefined' && sessionStorage.getItem('slovo_daily_hub_collapsed') === '1';
-    } catch (_) {}
-
     const stats = loadLearningStats(pid);
     const claims = loadDailyQuestClaims(pid);
-    const quest = computeDailyQuestState(stats.daily, claims);
+    const quest = computeDailyQuestState(stats.daily, claims, { difficulty });
     const rec = getTodayContinueRecommendation(lang, pid);
 
     const contLabel = rec.continueTarget.kind === 'bukvar'
       ? (isRu ? `▶ Буква «${rec.continueTarget.letter}»` : (isPl ? `▶ Litera «${rec.continueTarget.letter}»` : `▶ Letter "${rec.continueTarget.letter}"`))
       : (isRu ? '▶ Читать сказку' : (isPl ? '▶ Czytaj bajkę' : '▶ Read a story'));
 
-    const revLabel = rec.weakItem
-      ? (isRu ? `🎯 Повторить «${rec.weakItem.item}»` : (isPl ? `🎯 Powtórz «${rec.weakItem.item}»` : `🎯 Review "${rec.weakItem.item}"`))
-      : (isRu ? '👁️ Прочитай сам' : (isPl ? '👁️ Czytam sam' : '👁️ Read & Match'));
+    const missionTitle = isRu ? '🎯 Миссия дня' : (isPl ? '🎯 Misja dnia' : '🎯 Daily Mission');
+    const openLabel = quest.anyClaimable
+      ? (isRu ? `🎁 Забрать +${quest.nextClaimableTier.stars} ⭐` : (isPl ? `🎁 Odbierz +${quest.nextClaimableTier.stars} ⭐` : `🎁 Claim +${quest.nextClaimableTier.stars} ⭐`))
+      : (quest.claimed
+        ? (isRu ? '✅ Выполнено!' : (isPl ? '✅ Zrobione!' : '✅ Done!'))
+        : (isRu ? 'Открыть ▾' : (isPl ? 'Otwórz ▾' : 'Open ▾')));
 
-    const missionTitle = isRu ? '🎯 Задание дня' : (isPl ? '🎯 Misja dnia' : '🎯 Daily Goal');
-    const claimLabel = isRu ? '🎁 Забрать +5 ⭐' : (isPl ? '🎁 Odbierz +5 ⭐' : '🎁 Claim +5 ⭐');
-    const doneLabel = isRu ? '✅ Выполнено!' : (isPl ? '✅ Zrobione!' : '✅ Done!');
-
-    el.classList.toggle('is-collapsed', collapsed);
+    const pct = Math.round((quest.doneCount / quest.total) * 100);
+    el.classList.remove('is-collapsed');
     el.innerHTML = `
       <div class="daily-hub-head">
-        <div class="daily-hub-left">
+        <button type="button" class="daily-hub-trigger ${quest.anyClaimable ? 'has-reward' : ''}" id="btn-open-daily-mission">
           <span class="daily-hub-title">${missionTitle}: <strong>${quest.doneCount}/${quest.total}</strong></span>
-          <div class="daily-steps-row">
-            ${quest.steps.map(s => `
-              <button type="button"
-                      class="daily-step-pill ${s.done ? 'is-done' : ''}"
-                      data-daily-mode="${s.id}"
-                      title="${s.id}">
-                <span>${s.icon}</span>${s.done ? '<span class="daily-step-check">✓</span>' : ''}
-              </button>
-            `).join('')}
-          </div>
-          ${quest.canClaim
-            ? `<button type="button" class="daily-claim-btn" id="btn-claim-daily">${claimLabel}</button>`
-            : (quest.claimed ? `<span class="daily-claimed-badge">${doneLabel}</span>` : '')}
-        </div>
+          <span class="daily-hub-mini-bar"><span class="daily-hub-mini-fill" style="width:${pct}%"></span></span>
+          <span class="daily-open-pill ${quest.anyClaimable ? 'is-claim' : (quest.claimed ? 'is-done' : '')}">${openLabel}</span>
+        </button>
         <div class="daily-hub-actions">
           <button type="button" class="daily-action-chip primary" id="btn-hub-continue">${contLabel}</button>
-          <button type="button" class="daily-action-chip" id="btn-hub-review">${revLabel}</button>
-          <button type="button" class="daily-toggle-btn" id="btn-hub-toggle" aria-label="Toggle">${collapsed ? '▾' : '▴'}</button>
         </div>
       </div>
     `;
 
-    const toggleBtn = el.querySelector('#btn-hub-toggle');
-    if (toggleBtn) {
-      toggleBtn.addEventListener('click', () => {
-        sound.playLetterClick();
-        try {
-          if (typeof sessionStorage !== 'undefined') {
-            sessionStorage.setItem('slovo_daily_hub_collapsed', collapsed ? '0' : '1');
-          }
-        } catch (_) {}
-        this.renderDailyHubBar();
-      });
+    const openBtn = el.querySelector('#btn-open-daily-mission');
+    if (openBtn && this.dailyMissionModal) {
+      openBtn.addEventListener('click', () => this.dailyMissionModal.open());
     }
 
     const contBtn = el.querySelector('#btn-hub-continue');
@@ -727,37 +716,8 @@ class App {
         if (rec.continueTarget.kind === 'bukvar') {
           this.openBukvarLetter(rec.continueTarget.letter);
         } else {
-          this.switchMode('reading');
-          if (this.readingHub) this.readingHub.switchSubMode('after_primer');
-        }
-      });
-    }
-
-    const revBtn = el.querySelector('#btn-hub-review');
-    if (revBtn) {
-      revBtn.addEventListener('click', () => {
-        sound.playLetterClick();
-        this.openReviewTarget(rec.weakItem);
-      });
-    }
-
-    el.querySelectorAll('.daily-step-pill').forEach(btn => {
-      btn.addEventListener('click', () => {
-        const mode = btn.dataset.dailyMode;
-        if (mode === 'letters' || mode === 'reading' || mode === 'words') {
-          this.switchMode(mode);
-        }
-      });
-    });
-
-    const claimBtn = el.querySelector('#btn-claim-daily');
-    if (claimBtn) {
-      claimBtn.addEventListener('click', () => {
-        if (claimDailyQuestReward(pid)) {
-          sound.playSuccess();
-          this.addStars(5);
-          this.launchMiniConfetti();
-          this.renderDailyHubBar();
+          this.switchMode('books');
+          if (this.booksHub) this.booksHub.switchSubMode('after_primer');
         }
       });
     }
@@ -793,8 +753,20 @@ class App {
       }
     });
 
-    // Режим «Чтение» (Паровозик, Ниточки, Ритм слогов, Тетради, Сказки)
+    // Режим «Чтение» (Паровозик, Ниточки, Ритм слогов)
     this.readingHub = new ReadingHubGame({
+      container: this.gameContainer,
+      lang: this.currentLang,
+      onStarEarned: (count) => {
+        this.addStars(count);
+      },
+      onWinEffect: () => {
+        this.onMiniWin();
+      }
+    });
+
+    // Отдельный раздел «Книжки» (Тетради и Сказки)
+    this.booksHub = new BooksHubGame({
       container: this.gameContainer,
       lang: this.currentLang,
       onStarEarned: (count) => {
@@ -851,7 +823,7 @@ class App {
       || location.hostname === '127.0.0.1';
     if (!isSecure) return;
     window.addEventListener('load', () => {
-      navigator.serviceWorker.register('./sw.js?v=45').catch(() => {});
+      navigator.serviceWorker.register('./sw.js?v=46').catch(() => {});
     });
   }
 
@@ -925,13 +897,16 @@ class App {
     if (this.readingHub && this.readingHub.practiceGame && typeof this.readingHub.practiceGame.loadCompletedBlends === 'function') {
       this.readingHub.practiceGame.completedBlends = this.readingHub.practiceGame.loadCompletedBlends();
     }
-    if (this.readingHub && this.readingHub.workbooksGame && typeof this.readingHub.workbooksGame.loadProgress === 'function') {
-      this.readingHub.workbooksGame.loadProgress();
-    }
-    if (this.readingHub && this.readingHub.afterPrimerGame && typeof this.readingHub.afterPrimerGame.reloadFromStorage === 'function') {
-      this.readingHub.afterPrimerGame.reloadFromStorage();
-    } else if (this.readingHub && this.readingHub.afterPrimerGame && typeof this.readingHub.afterPrimerGame.loadCompleted === 'function') {
-      this.readingHub.afterPrimerGame.completedStories = this.readingHub.afterPrimerGame.loadCompleted();
+    if (this.booksHub) {
+      this.booksHub.lang = this.currentLang;
+      if (this.booksHub.workbooksGame && typeof this.booksHub.workbooksGame.loadProgress === 'function') {
+        this.booksHub.workbooksGame.loadProgress();
+      }
+      if (this.booksHub.afterPrimerGame && typeof this.booksHub.afterPrimerGame.reloadFromStorage === 'function') {
+        this.booksHub.afterPrimerGame.reloadFromStorage();
+      } else if (this.booksHub.afterPrimerGame && typeof this.booksHub.afterPrimerGame.loadCompleted === 'function') {
+        this.booksHub.afterPrimerGame.completedStories = this.booksHub.afterPrimerGame.loadCompleted();
+      }
     }
     if (this.wordsHub) {
       this.wordsHub.lang = this.currentLang;
@@ -957,6 +932,8 @@ class App {
         this.alphabetGame.start();
       } else if (this.currentMode === 'reading' && this.readingHub) {
         this.readingHub.start();
+      } else if (this.currentMode === 'books' && this.booksHub) {
+        this.booksHub.start();
       } else if (this.currentMode === 'translate' && this.wordTranslate) {
         this.wordTranslate.start();
       }
@@ -977,6 +954,9 @@ class App {
     }
     if (this.btnModeReading) {
       this.btnModeReading.addEventListener('click', () => this.switchMode('reading'));
+    }
+    if (this.btnModeBooks) {
+      this.btnModeBooks.addEventListener('click', () => this.switchMode('books'));
     }
     if (this.btnModeWords) {
       this.btnModeWords.addEventListener('click', () => this.switchMode('words'));
@@ -1313,6 +1293,15 @@ class App {
         this.updatePetBadge();
         this.renderDailyHubBar();
       });
+      window.addEventListener('slovo-pet-levelup', () => {
+        this.updatePetBadge();
+        this.launchMiniConfetti();
+        if (this.btnPet) {
+          this.btnPet.classList.remove('pet-levelup-pulse');
+          void this.btnPet.offsetWidth;
+          this.btnPet.classList.add('pet-levelup-pulse');
+        }
+      });
     }
 
     // Модальное окно победы
@@ -1327,6 +1316,8 @@ class App {
           this.alphabetGame.start();
         } else if (this.currentMode === 'reading') {
           this.readingHub.start();
+        } else if (this.currentMode === 'books') {
+          this.booksHub.start();
         } else if (this.currentMode === 'translate') {
           this.wordTranslate.start();
         }
@@ -1434,6 +1425,7 @@ class App {
     sound.stopSpeech();
     if (this.alphabetGame && this.alphabetGame.stop) this.alphabetGame.stop();
     if (this.readingHub && this.readingHub.stop) this.readingHub.stop();
+    if (this.booksHub && this.booksHub.stop) this.booksHub.stop();
     if (this.wordsHub && this.wordsHub.stop) this.wordsHub.stop();
     if (this.wordTranslate && this.wordTranslate.stop) this.wordTranslate.stop();
   }
@@ -1463,6 +1455,7 @@ class App {
 
     this.alphabetGame.lang = lang;
     this.readingHub.lang = lang;
+    if (this.booksHub) this.booksHub.lang = lang;
     this.wordsHub.lang = lang;
     if (this.wordTranslate) {
       this.wordTranslate.lang = lang;
@@ -1472,6 +1465,8 @@ class App {
       this.alphabetGame.setLanguage(lang);
     } else if (this.currentMode === 'reading') {
       this.readingHub.setLanguage(lang);
+    } else if (this.currentMode === 'books' && this.booksHub) {
+      this.booksHub.setLanguage(lang);
     } else if (this.currentMode === 'words') {
       this.wordsHub.setLanguage(lang);
     } else if (this.currentMode === 'translate') {
@@ -1496,6 +1491,9 @@ class App {
     if (this.btnModeReading) {
       this.btnModeReading.classList.toggle('active', mode === 'reading');
     }
+    if (this.btnModeBooks) {
+      this.btnModeBooks.classList.toggle('active', mode === 'books');
+    }
     if (this.btnModeWords) {
       this.btnModeWords.classList.toggle('active', mode === 'words');
     }
@@ -1509,6 +1507,8 @@ class App {
       this.alphabetGame.setLanguage(this.currentLang);
     } else if (mode === 'reading') {
       this.readingHub.setLanguage(this.currentLang);
+    } else if (mode === 'books' && this.booksHub) {
+      this.booksHub.setLanguage(this.currentLang);
     } else if (mode === 'words') {
       this.wordsHub.setLanguage(this.currentLang);
     } else if (mode === 'translate') {
@@ -1631,9 +1631,14 @@ class App {
         en: 'Tap letters, listen to pure phonics and trace! ✏️'
       },
       reading: {
-        ru: 'Тяни паровозик, отстукивай слоги и читай первые сказки! 🚂',
-        pl: 'Łącz głoski w pociągu, wyklaskuj sylaby i czytaj bajki! 🚂',
-        en: 'Slide the train, tap syllable beats and read stories! 🚂'
+        ru: 'Тяни паровозик, соединяй ниточки и отстукивай слоги! 🚂',
+        pl: 'Łącz głoski w pociągu, nitki i wyklaskuj sylaby! 🚂',
+        en: 'Slide the train, match strings and tap syllable beats! 🚂'
+      },
+      books: {
+        ru: 'Занимайся по тетрадям и читай первые сказки с заданиями! 📚',
+        pl: 'Rozwiązuj zeszyty i czytaj pierwsze bajki z zadaniami! 📚',
+        en: 'Practice workbooks and read fun stories with activities! 📚'
       },
       words: {
         ru: 'Нажимай на слова, чтобы услышать, как они звучат! 🔊',
@@ -1720,6 +1725,11 @@ class App {
       this.btnModeReading.querySelector('.tab-text').textContent = isRu
         ? 'Чтение'
         : (isPl ? 'Czytanie' : 'Reading');
+    }
+    if (this.btnModeBooks) {
+      this.btnModeBooks.querySelector('.tab-text').textContent = isRu
+        ? 'Книжки'
+        : (isPl ? 'Książki' : 'Books');
     }
     if (this.btnModeWords) {
       this.btnModeWords.querySelector('.tab-text').textContent = isRu
@@ -1926,7 +1936,7 @@ class App {
 
   async openParentDashboard(opts = {}) {
     if (!this.parentDashboard) {
-      const { ParentDashboard } = await import('./parent-dashboard.js?v=45');
+      const { ParentDashboard } = await import('./parent-dashboard.js?v=46');
       this.parentDashboard = new ParentDashboard(this);
     }
     this.parentDashboard.open(opts);

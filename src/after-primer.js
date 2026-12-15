@@ -1,9 +1,9 @@
 // Модуль «Первая книга для чтения после букваря» (7 историй с комиксами, мини-квестами, эмоциями и логикой)
 // Поддерживает RU / PL / EN и переключатель «По слогам / Обычный текст».
 
-import { shuffleArray } from './data.js?v=45';
-import { sound } from './audio.js?v=45';
-import { getActivePlayerId } from './player-context.js?v=45';
+import { shuffleArray } from './data.js?v=46';
+import { sound } from './audio.js?v=46';
+import { getActivePlayerId } from './player-context.js?v=46';
 
 const UI_TEXTS = {
   ru: {
@@ -1932,6 +1932,10 @@ export class AfterPrimerGame {
 
         ${this.progress.seqDone ? `
           <div class="ap-victory-box">
+            <div class="ap-victory-reward">
+              <span class="ap-victory-badge">🏆 +2 ⭐</span>
+              <span class="ap-victory-count">${this.completedStories.size}/${stories.length}</span>
+            </div>
             ${hasNextStory
               ? `<button class="ap-next-btn big" id="ap-next-story">${t.nextStory}</button>`
               : `<div class="ap-all-done-banner">${t.finishBook}</div>`}

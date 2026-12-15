@@ -1,9 +1,9 @@
 // Модуль «Тетради Kocham Czytać» (по методике проф. Ягоды Цешиньской — Metoda Krakowska, Zeszyty 1–18)
 // и база слов по слогам для «Собери слово»
 
-import { shuffleArray } from './data.js?v=45';
-import { sound } from './audio.js?v=45';
-import { getActivePlayerId } from './player-context.js?v=45';
+import { shuffleArray } from './data.js?v=46';
+import { sound } from './audio.js?v=46';
+import { getActivePlayerId } from './player-context.js?v=46';
 
 // Слова, разбитые на слоги, с лишним «слогом-ловушкой» (дистрактором)
 export const SYLLABLE_WORDS_DATA = {
@@ -405,12 +405,12 @@ export const WORKBOOKS_DATA = {
     vowels: {
       intro: 'Book 1 (Vowels): tap & sing each vowel, then blend two vowels together!',
       singles: [
-        { letter: 'A', cue: 'Open wide: A-A-A', emoji: '😮', spoken: 'ah' },
-        { letter: 'E', cue: 'Big smile: E-E-E', emoji: '😜', spoken: 'eh' },
-        { letter: 'I', cue: 'Tiny smile: I-I-I', emoji: '😁', spoken: 'eee' },
-        { letter: 'O', cue: 'Round mouth: O-O-O', emoji: '⭕', spoken: 'oh' },
-        { letter: 'U', cue: 'Round lips: U-U-U', emoji: '🚂', spoken: 'ooh' },
-        { letter: 'Y', cue: 'Wave hello: Y-Y-Y', emoji: '🌟', spoken: 'why' }
+        { letter: 'A', cue: 'Open wide: A!', emoji: '😮', spoken: 'ah' },
+        { letter: 'E', cue: 'Big smile: E!', emoji: '😜', spoken: 'eh' },
+        { letter: 'I', cue: 'Tiny smile: I!', emoji: '😁', spoken: 'ee' },
+        { letter: 'O', cue: 'Round mouth: O!', emoji: '⭕', spoken: 'oh' },
+        { letter: 'U', cue: 'Round lips: U!', emoji: '🚂', spoken: 'ooh' },
+        { letter: 'Y', cue: 'Wave hello: Y!', emoji: '🌟', spoken: 'why' }
       ],
       pairs: [
         { text: 'AU', scene: '🌲', caption: 'Calling out: AU!', spoken: 'aw' },
@@ -557,7 +557,8 @@ function createEmptyLangProgress() {
     digraphQuizCount: 0,
     digFillCount: 0,
     sentencesSolved: [],
-    senWordsSolved: []
+    senWordsSolved: [],
+    chaptersCompleted: []
   };
 }
 
@@ -584,7 +585,8 @@ function normalizeLangProgress(raw) {
     digraphQuizCount: num('digraphQuizCount'),
     digFillCount: num('digFillCount'),
     sentencesSolved: arr('sentencesSolved'),
-    senWordsSolved: arr('senWordsSolved')
+    senWordsSolved: arr('senWordsSolved'),
+    chaptersCompleted: arr('chaptersCompleted')
   };
 }
 
@@ -735,6 +737,7 @@ export class KochamCzytacGame {
     this.digFillCount = lp.digFillCount || 0;
     this.sentencesSolved = new Set(lp.sentencesSolved);
     this.senWordsSolved = new Set(lp.senWordsSolved);
+    this.chaptersCompleted = new Set(lp.chaptersCompleted);
   }
 
   saveProgress(playerId = getActivePlayerId()) {
@@ -759,7 +762,8 @@ export class KochamCzytacGame {
       digraphQuizCount: this.digraphQuizCount || 0,
       digFillCount: this.digFillCount || 0,
       sentencesSolved: [...this.sentencesSolved],
-      senWordsSolved: [...this.senWordsSolved]
+      senWordsSolved: [...this.senWordsSolved],
+      chaptersCompleted: [...(this.chaptersCompleted || [])]
     };
     try {
       localStorage.setItem(getWorkbooksStorageKey(playerId), JSON.stringify(this.progressStore));
@@ -1198,6 +1202,31 @@ export class KochamCzytacGame {
     return `📚 Completed workbooks: ${overall.doneChapters} / ${overall.totalChapters}`;
   }
 
+  renderChapterVictoryBannerHTML(langData = WORKBOOKS_DATA[this.lang]) {
+    if (!langData) return '';
+    const cp = this.getChapterProgress(this.activeChapter, langData);
+    if (!cp.completed) return '';
+    const chapters = langData.chapters || [];
+    const curIdx = chapters.findIndex(c => c.id === this.activeChapter);
+    const nextCh = curIdx >= 0 && curIdx + 1 < chapters.length ? chapters[curIdx + 1] : null;
+    const isRu = this.lang === 'ru';
+    const isPl = this.lang === 'pl';
+    const title = isRu
+      ? '🏆 Тетрадь пройдена! +3 ⭐'
+      : (isPl ? '🏆 Zeszyt ukończony! +3 ⭐' : '🏆 Workbook complete! +3 ⭐');
+    const nextLbl = nextCh
+      ? (isRu ? `Следующая тетрадь: ${nextCh.title} ➔` : (isPl ? `Następny zeszyt: ${nextCh.title} ➔` : `Next workbook: ${nextCh.title} ➔`))
+      : (isRu ? '🎉 Все тетради пройдены!' : (isPl ? '🎉 Wszystkie zeszyty ukończone!' : '🎉 All workbooks completed!'));
+    return `
+      <div class="kc-chapter-victory-banner" id="kc-chapter-victory-banner">
+        <div class="kc-cv-text">${title}</div>
+        ${nextCh
+          ? `<button type="button" class="kc-cv-next-btn" id="kc-next-chapter-btn" data-next-chapter="${nextCh.id}">${nextLbl}</button>`
+          : `<span class="kc-cv-all-done">${nextLbl}</span>`}
+      </div>
+    `;
+  }
+
   refreshProgressHeaderUI() {
     if (!this.container) return;
     const langData = WORKBOOKS_DATA[this.lang];
@@ -1217,6 +1246,25 @@ export class KochamCzytacGame {
       const progEl = tabBtn.querySelector('.kc-ch-prog');
       if (progEl) progEl.textContent = cp.completed ? '✅' : `${cp.done}/${cp.total}`;
     });
+
+    const activeCp = this.getChapterProgress(this.activeChapter, langData);
+    if (activeCp.completed) {
+      if (this.chaptersCompleted && !this.chaptersCompleted.has(this.activeChapter)) {
+        this.chaptersCompleted.add(this.activeChapter);
+        this.saveProgress();
+        this.onStarEarned(3);
+        sound.playSuccess();
+        this.onWinEffect();
+      }
+      const stageBody = this.container.querySelector('#kc-stage-body');
+      if (stageBody && !stageBody.querySelector('#kc-chapter-victory-banner')) {
+        stageBody.insertAdjacentHTML('afterbegin', this.renderChapterVictoryBannerHTML(langData));
+        const nextBtn = stageBody.querySelector('#kc-next-chapter-btn');
+        if (nextBtn) {
+          nextBtn.addEventListener('click', () => this.switchChapter(nextBtn.dataset.nextChapter));
+        }
+      }
+    }
   }
 
   _updateGoalBadgeEl(selector, count, goal = 5) {
@@ -1295,6 +1343,7 @@ export class KochamCzytacGame {
         </div>
 
         <div class="kc-stage-body" id="kc-stage-body">
+          ${this.renderChapterVictoryBannerHTML(langData)}
           ${this.renderActiveChapterHTML(langData)}
         </div>
       </div>
@@ -1870,6 +1919,13 @@ export class KochamCzytacGame {
         this.switchChapter(btn.dataset.chapter);
       });
     });
+
+    const nextChBtn = this.container.querySelector('#kc-next-chapter-btn');
+    if (nextChBtn) {
+      nextChBtn.addEventListener('click', () => {
+        this.switchChapter(nextChBtn.dataset.nextChapter);
+      });
+    }
 
     if (this.activeChapter === 'vowels') {
       this.attachVowelEvents();

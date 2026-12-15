@@ -6,12 +6,12 @@
 // 5. 🥁 Барабан слогов (отстукивание слогов в ритм)
 // 6. 🪞 Буквы-шалунишки (поиск и исправление отзеркаленных букв)
 
-import { VOWELS, shuffleArray } from './data.js?v=45';
-import { sound } from './audio.js?v=45';
-import { getOrderedAlphabetData, filterLettersByBukvar } from './letter-lessons.js?v=45';
-import { SYLLABLE_WORDS_DATA } from './kocham-czytac.js?v=45';
-import { LetterTracer, loadTracedLetters, loadTracerPrefs } from './letter-tracer.js?v=45';
-import { getActivePlayerId } from './player-context.js?v=45';
+import { VOWELS, shuffleArray } from './data.js?v=46';
+import { sound } from './audio.js?v=46';
+import { getOrderedAlphabetData, filterLettersByBukvar } from './letter-lessons.js?v=46';
+import { SYLLABLE_WORDS_DATA } from './kocham-czytac.js?v=46';
+import { LetterTracer, loadTracedLetters, loadTracerPrefs } from './letter-tracer.js?v=46';
+import { getActivePlayerId } from './player-context.js?v=46';
 
 // ==========================================
 // 1. БАЗА ДАННЫХ ДЛЯ «МАГНИТА СЛОГОВ»
@@ -1175,6 +1175,7 @@ export class PracticeLabGame {
         </div>
 
         <div id="pl-tracer-host"></div>
+        <div class="pl-trace-done-bar" id="pl-trace-done-bar"></div>
       </div>
     `;
   }
@@ -1246,6 +1247,27 @@ export class PracticeLabGame {
           if (activeChip && !activeChip.classList.contains('done')) {
             activeChip.classList.add('done');
             activeChip.insertAdjacentHTML('beforeend', '<span class="pl-chip-chk">✓</span>');
+          }
+          const doneBar = this.container.querySelector('#pl-trace-done-bar');
+          if (doneBar) {
+            const isRu = this.lang === 'ru';
+            const isPl = this.lang === 'pl';
+            const msg = isRu
+              ? `🎉 Отлично! Буква «${ltr}» обведена! +1 ⭐`
+              : (isPl ? `🎉 Brawo! Litera «${ltr}» napisana! +1 ⭐` : `🎉 Great! Letter "${ltr}" traced! +1 ⭐`);
+            const nextLbl = isRu ? 'Следующая буква ➔' : (isPl ? 'Następna litera ➔' : 'Next letter ➔');
+            doneBar.innerHTML = `
+              <div class="pl-feedback-ok">${msg}</div>
+              <button type="button" class="pl-primary-btn" id="pl-trace-next-done">${nextLbl}</button>
+            `;
+            const nextDoneBtn = doneBar.querySelector('#pl-trace-next-done');
+            if (nextDoneBtn) {
+              nextDoneBtn.addEventListener('click', () => {
+                sound.playLetterClick();
+                this.traceLetterIdx = (this.traceLetterIdx + 1) % list.length;
+                this.render();
+              });
+            }
           }
         }
       });
@@ -1446,6 +1468,10 @@ export class PracticeLabGame {
       station.innerHTML = `<span class="pl-fused-syl">${pair.syl}</span>`;
     }
 
+    const prevStats = this.getBlendStats(this.lang);
+    const prevConsStat = prevStats.consStats.get(consObj.c) || { done: 0, total: consObj.pairs.length };
+    const wasConsDone = prevConsStat.done >= prevConsStat.total && prevConsStat.total > 0;
+
     const blendKey = `${this.lang}_${consObj.c}_${pair.v}`;
     const isNew = !this.completedBlends.has(blendKey);
     if (isNew) {
@@ -1467,13 +1493,19 @@ export class PracticeLabGame {
     }, 60);
 
     const stats = this.getBlendStats(this.lang);
+    const cStatNow = stats.consStats.get(consObj.c) || { done: 0, total: consObj.pairs.length };
+    const justCompletedCons = !wasConsDone && cStatNow.done >= cStatNow.total && cStatNow.total > 0;
+    if (justCompletedCons) {
+      this.onStarEarned(2);
+    }
+
     const summaryEl = this.container.querySelector('#pl-blend-progress');
     if (summaryEl) {
       summaryEl.textContent = this.getBlendSummaryText(consObj.c, stats);
     }
     const cBtn = this.container.querySelector(`[data-blend-c="${this.blendConsIdx}"]`);
     if (cBtn) {
-      const cStat = stats.consStats.get(consObj.c) || { done: 0, total: consObj.pairs.length };
+      const cStat = cStatNow;
       const isConsDone = cStat.done >= cStat.total && cStat.total > 0;
       cBtn.classList.toggle('done', isConsDone);
       cBtn.classList.toggle('partial', !isConsDone && cStat.done > 0);
@@ -1492,8 +1524,17 @@ export class PracticeLabGame {
     });
 
     if (resultEl) {
+      const isRu = this.lang === 'ru';
+      const isPl = this.lang === 'pl';
+      const consBonusMsg = justCompletedCons
+        ? `<div class="pl-cons-bonus-banner">${isRu
+          ? `🏆 Все слоги с «${consObj.c}» пройдены! +2 ⭐`
+          : (isPl ? `🏆 Wszystkie sylaby z „${consObj.c}” ukończone! +2 ⭐` : `🏆 All syllables with "${consObj.c}" done! +2 ⭐`)}</div>`
+        : '';
+      const nextSylLabel = isRu ? 'Следующий слог ➔' : (isPl ? 'Następna sylaba ➔' : 'Next syllable ➔');
       resultEl.classList.add('visible');
       resultEl.innerHTML = `
+        ${consBonusMsg}
         <button type="button" class="pl-reward-word-btn" id="pl-blend-word-btn" data-word="${pair.word.replace(/·/g, '')}">
           <span class="pl-rw-syl">${pair.syl}</span>
           <span class="pl-rw-arrow">➔</span>
@@ -1502,12 +1543,36 @@ export class PracticeLabGame {
           <span class="pl-rw-sound" aria-hidden="true">🔊</span>
         </button>
         <div class="pl-feedback-ok">${copy.blendDone(pair.syl, pair.word.replace(/·/g, ''), pair.emoji)}</div>
+        <button type="button" class="pl-primary-btn pl-blend-next-btn" id="pl-blend-next-btn">${nextSylLabel}</button>
       `;
       const wordBtn = resultEl.querySelector('#pl-blend-word-btn');
       if (wordBtn) {
         wordBtn.addEventListener('click', () => {
           sound.playLetterClick();
           sound.speakWord(wordBtn.dataset.word, this.lang);
+        });
+      }
+      const nextSylBtn = resultEl.querySelector('#pl-blend-next-btn');
+      if (nextSylBtn) {
+        nextSylBtn.addEventListener('click', () => {
+          sound.stopSpeech();
+          sound.playLetterClick();
+          const sets = this.getActiveBlendingSets(this.lang);
+          const curCons = sets[this.blendConsIdx] || sets[0];
+          const nextPairIdx = curCons.pairs.findIndex((p, i) => i > this.blendPairIdx && !this.completedBlends.has(`${this.lang}_${curCons.c}_${p.v}`));
+          const anyIncompleteInCons = curCons.pairs.findIndex((p) => !this.completedBlends.has(`${this.lang}_${curCons.c}_${p.v}`));
+          if (nextPairIdx >= 0) {
+            this.blendPairIdx = nextPairIdx;
+          } else if (anyIncompleteInCons >= 0) {
+            this.blendPairIdx = anyIncompleteInCons;
+          } else {
+            this.blendConsIdx = (this.blendConsIdx + 1) % sets.length;
+            this.blendPairIdx = 0;
+          }
+          this.blendCompleted = false;
+          this.blendPhonemeSpoken = false;
+          this.blendLeftSpokenAudio = false;
+          this.render();
         });
       }
     }
@@ -2157,15 +2222,6 @@ export class PracticeLabGame {
       }, 220);
 
       this.render();
-      this.addTimer(() => {
-        this.reelDeckIdx++;
-        if (this.reelDeckIdx >= this.reelDeck.length) {
-          this.prepareReelDeck();
-        } else {
-          this.setupCurrentReelRound();
-        }
-        this.render();
-      }, 2200);
     } else {
       sound.playError();
       sound.speakWord(formed, this.lang);
@@ -2367,16 +2423,6 @@ export class PracticeLabGame {
       }, 220);
 
       this.render();
-      this.addTimer(() => {
-        this.drumDeckIdx++;
-        if (this.drumDeckIdx >= this.drumDeck.length) {
-          this.prepareDrumDeck();
-        } else {
-          this.drumBeats = 0;
-          this.drumSolved = false;
-        }
-        this.render();
-      }, 2200);
     } else {
       const got = this.drumBeats;
       this.drumBeats = 0;
@@ -2626,11 +2672,6 @@ export class PracticeLabGame {
                 });
               }
             }
-
-            this.addTimer(() => {
-              this.prepareMirrorRound();
-              this.render();
-            }, 2200);
           }
         } else {
           // Уже стоит правильно

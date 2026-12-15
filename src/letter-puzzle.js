@@ -1,6 +1,6 @@
 // Модуль «Конструктор букв» для малышей 4.5 лет (Развивающий пазл букв с Drag-and-Drop)
-import { LETTER_PUZZLES_DATA, shuffleArray } from './data.js?v=45';
-import { sound } from './audio.js?v=45';
+import { LETTER_PUZZLES_DATA, shuffleArray } from './data.js?v=46';
+import { sound } from './audio.js?v=46';
 
 export class LetterPuzzleGame {
   constructor(options = {}) {
@@ -127,9 +127,16 @@ export class LetterPuzzleGame {
 
         <!-- Лоток с доступными деталями внизу -->
         <div class="lp-tray-panel">
-          <div class="lp-tray-label">
-            ${trayLabelText}
-          </div>
+          ${this.isCompleted ? `
+            <div class="lp-win-banner" id="lp-win-banner">
+              <div class="lp-win-text">${isRu ? `🎉 Буква «${puzzle.letter}» собрана! +2 ⭐` : (isPl ? `🎉 Litera «${puzzle.letter}» ułożona! +2 ⭐` : `🎉 Letter "${puzzle.letter}" built! +2 ⭐`)}</div>
+              <button type="button" class="pl-primary-btn lp-next-btn" id="lp-next-btn">${isRu ? 'Следующая буква ➔' : (isPl ? 'Następna litera ➔' : 'Next letter ➔')}</button>
+            </div>
+          ` : `
+            <div class="lp-tray-label">
+              ${trayLabelText}
+            </div>
+          `}
           <div class="lp-parts-tray">
             ${(this.trayParts.length ? this.trayParts : puzzle.parts).map((part) => {
               const isUsed = this.placedParts.has(part.id);
@@ -178,6 +185,23 @@ export class LetterPuzzleGame {
     slots.forEach(s => s.classList.remove('drag-hover'));
   }
 
+  goToNextPuzzle() {
+    this.clearTimers();
+    sound.playLetterClick();
+    const puzzle = this.getCurrentPuzzle();
+    const lastLetter = puzzle ? puzzle.letter : '';
+    this.currentPuzzleIndex++;
+    if (this.currentPuzzleIndex >= this.puzzles.length) {
+      const list = LETTER_PUZZLES_DATA[this.lang] || LETTER_PUZZLES_DATA['ru'];
+      this.puzzles = shuffleArray(list);
+      if (this.puzzles.length > 1 && this.puzzles[0].letter === lastLetter) {
+        [this.puzzles[0], this.puzzles[1]] = [this.puzzles[1], this.puzzles[0]];
+      }
+      this.currentPuzzleIndex = 0;
+    }
+    this.loadPuzzle();
+  }
+
   placePart(partId) {
     if (this.isCompleted) return;
     if (this.placedParts.has(partId)) return;
@@ -190,6 +214,7 @@ export class LetterPuzzleGame {
     // Проверяем, собрана ли вся буква
     if (this.placedParts.size === puzzle.parts.length) {
       this.isCompleted = true;
+      this.clearTimers();
       this.render();
 
       sound.playSuccess();
@@ -197,23 +222,6 @@ export class LetterPuzzleGame {
 
       this.onStarEarned(2);
       this.onWinEffect();
-
-      // Переход к следующей букве
-      this.clearTimers();
-      this.nextTimer = setTimeout(() => {
-        this.nextTimer = null;
-        const lastLetter = puzzle.letter;
-        this.currentPuzzleIndex++;
-        if (this.currentPuzzleIndex >= this.puzzles.length) {
-          const list = LETTER_PUZZLES_DATA[this.lang] || LETTER_PUZZLES_DATA['ru'];
-          this.puzzles = shuffleArray(list);
-          if (this.puzzles.length > 1 && this.puzzles[0].letter === lastLetter) {
-            [this.puzzles[0], this.puzzles[1]] = [this.puzzles[1], this.puzzles[0]];
-          }
-          this.currentPuzzleIndex = 0;
-        }
-        this.loadPuzzle();
-      }, 2800);
     } else {
       this.render();
     }
@@ -292,6 +300,11 @@ export class LetterPuzzleGame {
   }
 
   attachEvents() {
+    const nextBtn = this.container.querySelector('#lp-next-btn');
+    if (nextBtn) {
+      nextBtn.addEventListener('click', () => this.goToNextPuzzle());
+    }
+
     const puzzle = this.getCurrentPuzzle();
     const trayItems = this.container.querySelectorAll('.lp-tray-item');
 

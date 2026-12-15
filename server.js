@@ -121,6 +121,7 @@ const CODE_PREFIXES = ['KOT', 'LIS', 'SOWA', 'MIS', 'TYGR', 'LEW', 'GWIAZDA', 'R
 const CODE_REGEX = /^[A-Z0-9-]{4,16}$/;
 const CLIP_ID_REGEX = /^[a-zA-Z0-9_-]{6,64}$/;
 const DATE_KEY_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+const DAILY_CLAIM_REGEX = /^\d{4}-\d{2}-\d{2}(:t[123])?$/;
 const STAT_ITEM_KEY_REGEX = /^(letter|word|translate):[a-z]{2}(-[a-z]{2})?:.{1,32}$/;
 
 function sanitizeWordField(raw) {
@@ -134,7 +135,7 @@ function sanitizeWordField(raw) {
 }
 const ALLOWED_LANGS = new Set(['ru', 'pl', 'en']);
 const ALLOWED_DIFFS = new Set(['easy', 'hard']);
-const ALLOWED_MODES = new Set(['letters', 'reading', 'words', 'translate']);
+const ALLOWED_MODES = new Set(['letters', 'reading', 'books', 'words', 'translate']);
 const ALLOWED_THEMES = new Set(['day', 'forest', 'cozy', 'space']);
 const ALLOWED_SPEECH_RATES = new Set([0.85, 1, 1.1]);
 const ALLOWED_PRAISE_TARGETS = new Set(['all', 'player1', 'player2']);
@@ -526,7 +527,8 @@ function extractPlayerProgress(rawState, playerId) {
 const WB_ARRAY_KEYS = [
   'vowelsTapped', 'vowelPairsTapped', 'onomatTapped',
   'walkedSyllables', 'syllablesOpenDone', 'syllablesClosedDone',
-  'walkedDigraphs', 'digraphGroupsDone', 'sentencesSolved', 'senWordsSolved'
+  'walkedDigraphs', 'digraphGroupsDone', 'sentencesSolved', 'senWordsSolved',
+  'chaptersCompleted'
 ];
 const WB_COUNT_KEYS = [
   'vowelQuizCount', 'vowelWordCount', 'onomatQuizCount', 'onomatReadCount',
@@ -707,8 +709,8 @@ function mergePlayerProgress(existingProg, incomingProg, incomingWinsPrefs = tru
     [
       ...(Array.isArray(a.dailyQuestClaims) ? a.dailyQuestClaims : []),
       ...(Array.isArray(b.dailyQuestClaims) ? b.dailyQuestClaims : [])
-    ].filter(d => DATE_KEY_REGEX.test(String(d || '').trim())),
-    30
+    ].filter(d => DAILY_CLAIM_REGEX.test(String(d || '').trim())),
+    90
   );
 
   return {

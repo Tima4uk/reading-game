@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Comfortaa:wght@700&family=Nunito:wght@600;700;800;900&family=Playwrite+DE+Grund:wght@400&family=Playwrite+US+Modern:wght@400&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=45">
+  <link rel="stylesheet" href="style.css?v=46">
   <link rel="manifest" href="manifest.json">
   <link rel="icon" type="image/png" sizes="192x192" href="assets/icons/icon-192.png">
   <link rel="apple-touch-icon" sizes="180x180" href="assets/icons/apple-touch-icon.png">
@@ -56,9 +56,13 @@
           <span class="tab-icon">📕</span>
           <span class="tab-text">Буквы</span>
         </button>
-        <button class="mode-tab" id="tab-reading" title="Учимся читать слоги и тексты">
+        <button class="mode-tab" id="tab-reading" title="Учимся читать слоги">
           <span class="tab-icon">📖</span>
           <span class="tab-text">Чтение</span>
+        </button>
+        <button class="mode-tab" id="tab-books" title="Тетради и сказки">
+          <span class="tab-icon">📚</span>
+          <span class="tab-text">Книжки</span>
         </button>
         <button class="mode-tab active" id="tab-words" title="Игры со словами и логика">
           <span class="tab-icon">🧩</span>
@@ -281,6 +285,9 @@
   <!-- Модальное окно питомца-читателя и паспорта -->
   <div class="modal-overlay hidden" id="pet-modal"></div>
 
+  <!-- Модальное окно Миссии дня -->
+  <div class="modal-overlay hidden" id="daily-mission-modal"></div>
+
   <!-- Кабинет родителя (/parent) -->
   <div class="modal-overlay hidden" id="parent-modal"></div>
 
@@ -313,6 +320,6 @@
     </div>
   </div>
 
-  <script type="module" src="src/app.js?v=45"></script>
+  <script type="module" src="src/app.js?v=46"></script>
 </body>
 </html>

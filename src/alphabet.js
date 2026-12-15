@@ -1,13 +1,14 @@
 // Модуль «Буквы» (для 4–6 лет): Букварь, Прописи, Собери букву, Где буква?, Буквы-шалунишки
-import { shuffleArray } from './data.js?v=45';
-import { sound } from './audio.js?v=45';
-import { LetterPuzzleGame } from './letter-puzzle.js?v=45';
-import { getLetterLesson, BUKVAR_STAGES, getOrderedAlphabetData, filterLettersByBukvar } from './letter-lessons.js?v=45';
-import { PHONICS_DIGRAPHS, getLetterPhonics, getDigraphPhonics } from './phonics.js?v=45';
-import { PracticeLabGame } from './practice-lab.js?v=45';
-import { LetterTracer } from './letter-tracer.js?v=45';
-import { recordAttempt, pickSmartCandidate } from './learning-store.js?v=45';
-import { getActivePlayerId } from './player-context.js?v=45';
+import { shuffleArray } from './data.js?v=46';
+import { sound } from './audio.js?v=46';
+import { LetterPuzzleGame } from './letter-puzzle.js?v=46';
+import { getLetterLesson, BUKVAR_STAGES, getOrderedAlphabetData, filterLettersByBukvar } from './letter-lessons.js?v=46';
+import { PHONICS_DIGRAPHS, getLetterPhonics, getDigraphPhonics } from './phonics.js?v=46';
+import { PracticeLabGame } from './practice-lab.js?v=46';
+import { LetterTracer } from './letter-tracer.js?v=46';
+import { recordAttempt, pickSmartCandidate } from './learning-store.js?v=46';
+import { getActivePlayerId } from './player-context.js?v=46';
+import { addPetXp } from './companion.js?v=46';
 
 export class AlphabetGame {
   constructor(options = {}) {
@@ -48,6 +49,70 @@ export class AlphabetGame {
     return `reading_game_${playerId}_bukvar_mastered_${lang}`;
   }
 
+  getLetterStepsStorageKey(lang = this.lang, playerId = this.getActivePlayerId()) {
+    return `reading_game_${playerId}_letter_steps_${lang}`;
+  }
+
+  loadLetterStepsMap(lang = this.lang) {
+    try {
+      const raw = localStorage.getItem(this.getLetterStepsStorageKey(lang));
+      const parsed = raw ? JSON.parse(raw) : {};
+      return (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) ? parsed : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  saveLetterStepsMap(map, lang = this.lang) {
+    try {
+      localStorage.setItem(this.getLetterStepsStorageKey(lang), JSON.stringify(map || {}));
+      if (typeof window !== 'undefined' && typeof CustomEvent === 'function') {
+        window.dispatchEvent(new CustomEvent('slovo-local-progress', {
+          detail: { source: 'alphabet-steps', lang }
+        }));
+      }
+    } catch (_) {}
+  }
+
+  loadCompletedStepsForLetter(letter, lang = this.lang) {
+    if (!letter) return new Set();
+    const map = this.loadLetterStepsMap(lang);
+    const arr = map[String(letter).toUpperCase()];
+    return new Set(Array.isArray(arr) ? arr.map(String) : []);
+  }
+
+  saveCompletedStepsForLetter(letter, stepSet, lang = this.lang) {
+    if (!letter) return;
+    const upper = String(letter).toUpperCase();
+    const map = this.loadLetterStepsMap(lang);
+    map[upper] = [...stepSet];
+    this.saveLetterStepsMap(map, lang);
+  }
+
+  buildLessonSteps(lesson) {
+    if (!lesson) return [];
+    const steps = [
+      { id: 'intro', icon: '📖', isExercise: false, label: { ru: 'Комикс и слова', pl: 'Komiks i słowa', en: 'Story & Words' } }
+    ];
+    if (Array.isArray(lesson.syllables) && lesson.syllables.length > 0) {
+      steps.push({ id: 'syllables', icon: '👣', isExercise: true, label: { ru: 'Слоги', pl: 'Sylaby', en: 'Syllables' } });
+    }
+    steps.push({ id: 'trace', icon: '✏️', isExercise: true, label: { ru: 'Прописи', pl: 'Pisanie', en: 'Tracing' } });
+    if (lesson.targetBubblesCount > 0) {
+      steps.push({ id: 'detective', icon: '🔎', isExercise: true, label: { ru: 'Сыщик', pl: 'Detektyw', en: 'Detective' } });
+    }
+    if (lesson.targetWordsCount > 0) {
+      steps.push({ id: 'words', icon: '🎯', isExercise: true, label: { ru: 'Слова', pl: 'Słowa', en: 'Words' } });
+    }
+    if (Array.isArray(lesson.positionRounds) && lesson.positionRounds.length > 0) {
+      steps.push({ id: 'pos', icon: '🚂', isExercise: true, label: { ru: 'Где буква?', pl: 'Gdzie litera?', en: 'Position' } });
+    }
+    if (Array.isArray(lesson.missingLetterRounds) && lesson.missingLetterRounds.length > 0) {
+      steps.push({ id: 'missing', icon: '🧩', isExercise: true, label: { ru: 'Почини слово', pl: 'Napraw słowo', en: 'Fix Word' } });
+    }
+    return steps;
+  }
+
   loadMasteredLetters(lang = this.lang) {
     try {
       const raw = localStorage.getItem(this.getMasteredStorageKey(lang));
@@ -75,22 +140,6 @@ export class AlphabetGame {
     if (this.masteredLetters.has(upper)) return false;
     this.masteredLetters.add(upper);
     this.saveMasteredLetters();
-    return true;
-  }
-
-  toggleLetterMastered(letter) {
-    if (!letter) return false;
-    const upper = String(letter).toUpperCase();
-    if (this.masteredLetters.has(upper)) {
-      this.masteredLetters.delete(upper);
-      this.saveMasteredLetters();
-      sound.playLetterClick();
-      return false;
-    }
-    this.masteredLetters.add(upper);
-    this.saveMasteredLetters();
-    sound.playSuccess();
-    this.onWinEffect();
     return true;
   }
 
@@ -135,6 +184,10 @@ export class AlphabetGame {
     if (this.speakTimer) {
       clearTimeout(this.speakTimer);
       this.speakTimer = null;
+    }
+    if (this.lessonVictoryTimer) {
+      clearTimeout(this.lessonVictoryTimer);
+      this.lessonVictoryTimer = null;
     }
     if (this.practiceGame && this.practiceGame.stop) {
       this.practiceGame.stop();
@@ -540,10 +593,330 @@ export class AlphabetGame {
     `;
   }
 
+  getLessonExerciseSteps(steps = this.lessonSteps) {
+    return (steps || []).filter(s => s.isExercise);
+  }
+
+  getMaxUnlockedStepIdx(steps = this.lessonSteps, state = this.lessonState) {
+    if (!steps || steps.length === 0) return 0;
+    if (this.currentLesson && this.masteredLetters.has(this.currentLesson.letter.toUpperCase())) {
+      return steps.length - 1;
+    }
+    const done = (state && state.completedSteps) ? state.completedSteps : new Set();
+    for (let i = 0; i < steps.length; i++) {
+      if (!done.has(steps[i].id)) {
+        return i;
+      }
+    }
+    return steps.length - 1;
+  }
+
+  renderActiveStepHTML(lesson, state, step) {
+    if (!step) return '';
+    const isRu = this.lang === 'ru';
+    const isPl = this.lang === 'pl';
+    const phonics = getLetterPhonics(lesson.letter, this.lang);
+    const speakText = isRu ? 'Буква' : (isPl ? 'Litera' : 'Letter');
+    const tipTitle = isRu ? 'Совет логопеда:' : (isPl ? 'Wskazówka logopedy:' : 'Speech tip:');
+
+    const highlightLetterInWord = (word, targetLetter, isFound) => {
+      if (!isFound) return word;
+      return word
+        .split('')
+        .map(ch => ch.toUpperCase() === targetLetter.toUpperCase()
+          ? `<span class="primer-word-hl">${ch}</span>`
+          : ch)
+        .join('');
+    };
+
+    if (step.id === 'intro') {
+      const comicTitle = isRu ? '📖 Комикс: нажми на облачко со словами!' : (isPl ? '📖 Komiks: kliknij dymek!' : '📖 Comic: tap the speech bubble!');
+      const cumulativeTitle = isRu
+        ? '📖 Читаем первые слова и фразы по Букварю (из изученных букв):'
+        : (isPl
+          ? '📖 Czytamy pierwsze słowa i zdania (ze znanych liter):'
+          : '📖 Read words & phrases (using letters learned so far!):');
+      return `
+        <div class="primer-tip-box" id="primer-tip-box">
+          <span class="primer-tip-icon">👩‍⚕️</span>
+          <div class="primer-tip-content">
+            <strong>${tipTitle}</strong> ${lesson.tipText}
+            ${phonics ? `<div class="primer-phoneme-cue">🎯 ${phonics.cue}</div>` : ''}
+          </div>
+          <button class="primer-tip-audio-btn" id="primer-btn-tip-speak" title="${speakText}">🔊</button>
+        </div>
+
+        <div class="primer-section primer-comic-section">
+          <div class="primer-section-title">${comicTitle}</div>
+          <div class="primer-comic-panels">
+            ${lesson.comic.map((panel, idx) => `
+              <div class="primer-comic-panel" data-panel-idx="${idx}">
+                <div class="primer-comic-caption">${panel.caption}</div>
+                <div class="primer-comic-stage">
+                  <div class="primer-comic-avatars">
+                    <span class="primer-comic-avatar">${panel.avatar}</span>
+                    <span class="primer-comic-scene">${panel.scene}</span>
+                  </div>
+                  <button class="primer-speech-bubble" data-spoken="${panel.spoken}">
+                    <span class="primer-bubble-text">${panel.bubble}</span>
+                    <span class="primer-bubble-sound">🔊</span>
+                  </button>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+
+        ${lesson.cumulativeWords && lesson.cumulativeWords.length ? `
+          <div class="primer-section primer-cumulative-section">
+            <div class="primer-section-title">${cumulativeTitle}</div>
+            <div class="bukvar-milestone-chips">
+              ${lesson.cumulativeWords.map(cw => `
+                <button class="bukvar-milestone-chip" data-read="${cw}">
+                  <span>${cw}</span>
+                  <span class="bukvar-chip-audio">🔊</span>
+                </button>
+              `).join('')}
+            </div>
+          </div>
+        ` : ''}
+      `;
+    }
+
+    if (step.id === 'syllables') {
+      const syllablesTitle = isRu ? '👣 Дорожка слогов: прошагай и прочитай все!' : (isPl ? '👣 Ścieżka sylab: przeczytaj wszystkie!' : '👣 Syllable track: tap & read all!');
+      return `
+        <div class="primer-section primer-syllables-section ${state.syllablesRewarded ? 'section-completed' : ''}">
+          <div class="primer-section-title">
+            <span>${syllablesTitle}</span>
+            ${state.syllablesRewarded ? '<span class="primer-done-badge">⭐ +1</span>' : ''}
+          </div>
+          <div class="primer-syllable-track">
+            ${lesson.syllables.map((syl, idx) => {
+              const isRead = state.readSyllables.has(idx);
+              const isWalkerHere = state.activeSyllableIdx === idx;
+              return `
+                <button class="primer-syllable-stone ${isRead ? 'read' : ''} ${isWalkerHere ? 'active-walker' : ''}" data-syl="${syl}" data-idx="${idx}">
+                  <span class="primer-walker-icon">${isWalkerHere ? '🐾' : (isRead ? '✓' : '•')}</span>
+                  <span class="primer-syllable-text">${syl}</span>
+                </button>
+              `;
+            }).join('<span class="primer-track-arrow">➔</span>')}
+          </div>
+        </div>
+      `;
+    }
+
+    if (step.id === 'trace') {
+      const traceTitle = isRu
+        ? `✏️ Прописи: обведи букву «${lesson.letter}» пальцем или мышкой!`
+        : (isPl
+          ? `✏️ Pisanie: obrysuj literę «${lesson.letter}» palcem lub myszką!`
+          : `✏️ Tracing: trace the letter "${lesson.letter}"!`);
+      return `
+        <div class="primer-section primer-trace-section ${state.tracedRewarded ? 'section-completed' : ''}">
+          <div class="primer-section-title">
+            <span>${traceTitle}</span>
+            ${state.tracedRewarded ? '<span class="primer-done-badge">⭐ +1</span>' : ''}
+          </div>
+          <div id="primer-trace-host"></div>
+        </div>
+      `;
+    }
+
+    if (step.id === 'detective') {
+      const detectiveTitle = isRu
+        ? `🔎 Сыщик: найди все буквы «${lesson.letter}» (${state.foundBubbles.size}/${lesson.targetBubblesCount})`
+        : (isPl
+          ? `🔎 Detektyw: znajdź wszystkie litery «${lesson.letter}» (${state.foundBubbles.size}/${lesson.targetBubblesCount})`
+          : `🔎 Detective: find all "${lesson.letter}" letters (${state.foundBubbles.size}/${lesson.targetBubblesCount})`);
+      return `
+        <div class="primer-section primer-detective-section ${state.bubblesRewarded ? 'section-completed' : ''}">
+          <div class="primer-section-title">
+            <span id="primer-detective-title">${detectiveTitle}</span>
+            ${state.bubblesRewarded ? '<span class="primer-done-badge">⭐ +1</span>' : ''}
+          </div>
+          <div class="primer-detective-grid">
+            ${lesson.detectiveBubbles.map((b) => {
+              const isFound = state.foundBubbles.has(b.id);
+              return `
+                <button class="primer-bubble-btn ${isFound ? 'found' : ''}"
+                        data-bubble-id="${b.id}"
+                        data-letter="${b.letter}"
+                        data-is-target="${b.isTarget}">
+                  ${b.letter}
+                </button>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    if (step.id === 'words') {
+      const wordsTaskTitle = isRu
+        ? `🎯 В каких словах спряталась буква «${lesson.letter}»? (${state.foundWords.size}/${lesson.targetWordsCount})`
+        : (isPl
+          ? `🎯 W których słowach kryje się litera «${lesson.letter}»? (${state.foundWords.size}/${lesson.targetWordsCount})`
+          : `🎯 Which words have the letter "${lesson.letter}"? (${state.foundWords.size}/${lesson.targetWordsCount})`);
+      return `
+        <div class="primer-section primer-words-section ${state.wordsRewarded ? 'section-completed' : ''}">
+          <div class="primer-section-title">
+            <span id="primer-words-title">${wordsTaskTitle}</span>
+            ${state.wordsRewarded ? '<span class="primer-done-badge">⭐ +1</span>' : ''}
+          </div>
+          <div class="primer-words-grid">
+            ${lesson.wordChoices.map((w, idx) => {
+              const isFound = state.foundWords.has(idx);
+              return `
+                <button class="primer-word-card ${isFound ? 'found' : ''}"
+                        data-word-idx="${idx}"
+                        data-word="${w.word}"
+                        data-has-letter="${w.hasLetter}">
+                  <span class="primer-word-emoji">${w.emoji}</span>
+                  <span class="primer-word-label">${highlightLetterInWord(w.word, lesson.letter, isFound)}</span>
+                </button>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    if (step.id === 'pos') {
+      const posDoneCount = Math.min(state.posRoundIdx, (lesson.positionRounds || []).length);
+      const posTaskTitle = isRu
+        ? `🚂 Где стоит буква «${lesson.letter}» в слове? (${posDoneCount}/${(lesson.positionRounds || []).length})`
+        : (isPl
+          ? `🚂 Gdzie jest litera «${lesson.letter}» w słowie? (${posDoneCount}/${(lesson.positionRounds || []).length})`
+          : `🚂 Where is "${lesson.letter}" in the word? (${posDoneCount}/${(lesson.positionRounds || []).length})`);
+      return `
+        <div class="primer-section primer-pos-section ${state.posRewarded ? 'section-completed' : ''}">
+          <div class="primer-section-title">
+            <span id="primer-pos-title">${posTaskTitle}</span>
+            ${state.posRewarded ? '<span class="primer-done-badge">⭐ +1</span>' : ''}
+          </div>
+          <div id="primer-pos-body">
+            ${this.renderPosBodyHTML(lesson, state)}
+          </div>
+        </div>
+      `;
+    }
+
+    if (step.id === 'missing') {
+      const missDoneCount = Math.min(state.missingRoundIdx, (lesson.missingLetterRounds || []).length);
+      const missTaskTitle = isRu
+        ? `🧩 Почини слово: вставь букву! (${missDoneCount}/${(lesson.missingLetterRounds || []).length})`
+        : (isPl
+          ? `🧩 Napraw słowo: wstaw literę! (${missDoneCount}/${(lesson.missingLetterRounds || []).length})`
+          : `🧩 Fix the word: pick the missing letter! (${missDoneCount}/${(lesson.missingLetterRounds || []).length})`);
+      return `
+        <div class="primer-section primer-missing-section ${state.missingRewarded ? 'section-completed' : ''}">
+          <div class="primer-section-title">
+            <span id="primer-missing-title">${missTaskTitle}</span>
+            ${state.missingRewarded ? '<span class="primer-done-badge">⭐ +1</span>' : ''}
+          </div>
+          <div id="primer-missing-body">
+            ${this.renderMissingBodyHTML(lesson, state)}
+          </div>
+        </div>
+      `;
+    }
+
+    return '';
+  }
+
+  renderStepFooterHTML(lesson, state, steps) {
+    const isRu = this.lang === 'ru';
+    const isPl = this.lang === 'pl';
+    const step = steps[state.currentStepIdx];
+    if (!step) return '';
+
+    const exerciseSteps = this.getLessonExerciseSteps(steps);
+    const allExDone = exerciseSteps.length > 0 && exerciseSteps.every(s => state.completedSteps.has(s.id));
+
+    if (step.id === 'intro') {
+      const startLbl = isRu ? 'Начать задания ➔' : (isPl ? 'Zacznij zadania ➔' : 'Start exercises ➔');
+      return `
+        <div class="primer-step-footer-inner">
+          <button type="button" class="primer-step-next-btn" id="primer-step-next-btn">${startLbl}</button>
+        </div>
+      `;
+    }
+
+    const isStepDone = state.completedSteps.has(step.id);
+    if (!isStepDone) {
+      const waitHint = isRu
+        ? 'Выполни это задание, чтобы открыть следующее ⭐'
+        : (isPl ? 'Wykonaj to zadanie, aby odblokować kolejne ⭐' : 'Complete this exercise to unlock the next one ⭐');
+      return `<div class="primer-step-wait-hint">${waitHint}</div>`;
+    }
+
+    const doneBadge = isRu ? '🎉 Задание выполнено! +1 ⭐' : (isPl ? '🎉 Zadanie ukończone! +1 ⭐' : '🎉 Exercise complete! +1 ⭐');
+    const nextLbl = allExDone
+      ? (isRu ? 'Забрать награду за букву 🏆' : (isPl ? 'Odbierz nagrodę za literę 🏆' : 'Claim letter reward 🏆'))
+      : (isRu ? 'Следующее задание ➔' : (isPl ? 'Następne zadanie ➔' : 'Next exercise ➔'));
+
+    return `
+      <div class="primer-step-footer-inner is-done">
+        <span class="primer-step-done-note">${doneBadge}</span>
+        <button type="button" class="primer-step-next-btn" id="primer-step-next-btn">${nextLbl}</button>
+      </div>
+    `;
+  }
+
+  renderLessonVictoryHTML(lesson) {
+    const isRu = this.lang === 'ru';
+    const isPl = this.lang === 'pl';
+    const data = this.getActiveAlphabetList();
+    const nextIndex = (this.selectedLetterIndex + 1) % data.length;
+    const nextItem = data[nextIndex] || data[0];
+    const totalCount = data.length;
+    const masteredCount = data.filter(d => this.masteredLetters.has(d.letter.toUpperCase())).length;
+    const newlyAwarded = Boolean(this.lessonState && this.lessonState.justEarnedMasteryBonus);
+
+    const title = isRu
+      ? `🎉 Буква «${lesson.letter}» выучена!`
+      : (isPl ? `🎉 Litera «${lesson.letter}» opanowana!` : `🎉 Letter "${lesson.letter}" learned!`);
+    const sub = newlyAwarded
+      ? (isRu ? 'Все задания урока выполнены! Заслуженная награда:' : (isPl ? 'Wszystkie zadania ukończone! Oto nagroda:' : 'All lesson exercises completed! Here is your reward:'))
+      : (isRu ? 'Ты отлично повторил(а) все задания этой буквы!' : (isPl ? 'Świetnie powtórzyłeś wszystkie zadania tej litery!' : 'Awesome review of all exercises for this letter!'));
+    const nextLbl = isRu
+      ? `Следующая буква «${nextItem.letter}» ➔`
+      : (isPl ? `Następna litera «${nextItem.letter}» ➔` : `Next letter "${nextItem.letter}" ➔`);
+    const mapLbl = isRu ? 'К карте Букваря' : (isPl ? 'Do mapy Elementarza' : 'Back to Primer');
+    const replayLbl = isRu ? 'Повторить ↺' : (isPl ? 'Powtórz ↺' : 'Replay ↺');
+    const progressTxt = isRu
+      ? `Изучено букв: ${masteredCount} из ${totalCount}`
+      : (isPl ? `Poznane litery: ${masteredCount} z ${totalCount}` : `Letters learned: ${masteredCount} of ${totalCount}`);
+
+    return `
+      <div class="primer-victory-card">
+        <div class="primer-victory-trophy">🏆✨</div>
+        <h3 class="primer-victory-title">${title}</h3>
+        <p class="primer-victory-sub">${sub}</p>
+        <div class="primer-victory-rewards">
+          ${newlyAwarded
+            ? `<span class="primer-reward-pill">⭐ +3</span><span class="primer-reward-pill pet">🐾 +10 XP</span>`
+            : `<span class="primer-reward-pill">✅ 100%</span>`}
+        </div>
+        <div class="primer-victory-progress">${progressTxt}</div>
+        <div class="primer-victory-actions">
+          <button type="button" class="primer-victory-next-btn" id="ab-victory-next">${nextLbl}</button>
+          <div class="primer-victory-sub-actions">
+            <button type="button" class="primer-victory-sec-btn" id="ab-victory-close">${mapLbl}</button>
+            <button type="button" class="primer-victory-sec-btn" id="ab-victory-replay">${replayLbl}</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
   renderLetterModalContent(item) {
     const isRu = this.lang === 'ru';
     const isPl = this.lang === 'pl';
     const lesson = this.currentLesson || getLetterLesson(item.letter, this.lang);
+    const steps = this.lessonSteps && this.lessonSteps.length ? this.lessonSteps : this.buildLessonSteps(lesson);
     const state = this.lessonState || {
       readSyllables: new Set(),
       syllablesRewarded: false,
@@ -556,64 +929,28 @@ export class AlphabetGame {
       posRoundIdx: 0,
       posRewarded: false,
       missingRoundIdx: 0,
-      missingRewarded: false
+      missingRewarded: false,
+      completedSteps: new Set(),
+      currentStepIdx: 0,
+      showVictory: false,
+      justEarnedMasteryBonus: false
     };
 
     const speakText = isRu ? 'Буква' : (isPl ? 'Litera' : 'Letter');
     const phonemeBtnLabel = isRu ? 'Звук' : (isPl ? 'Głoska' : 'Sound');
     const isMastered = this.masteredLetters.has(lesson.letter.toUpperCase());
-    const masterBtnLabel = isMastered
-      ? (isRu ? '✅ Выучено!' : (isPl ? '✅ Umiem!' : '✅ Learned!'))
-      : (isRu ? '☑️ Буква выучена!' : (isPl ? '☑️ Litera poznana!' : '☑️ Mark learned!'));
+    const exerciseSteps = this.getLessonExerciseSteps(steps);
+    const exerciseDoneCount = exerciseSteps.filter(s => state.completedSteps.has(s.id)).length;
+    const masterPillLabel = isMastered
+      ? (isRu ? '✅ Выучена!' : (isPl ? '✅ Umiem!' : '✅ Learned!'))
+      : `${exerciseDoneCount}/${exerciseSteps.length}`;
+
     const stepBadgeText = isRu
       ? `📕 Шаг ${lesson.stepNumber} из ${lesson.totalSteps}`
       : (isPl ? `📕 Krok ${lesson.stepNumber} z ${lesson.totalSteps}` : `📕 Step ${lesson.stepNumber} of ${lesson.totalSteps}`);
-    const cumulativeTitle = isRu
-      ? '📖 Читаем первые слова и фразы по Букварю (из изученных букв):'
-      : (isPl
-        ? '📖 Czytamy pierwsze słowa i zdania (ze znanych liter):'
-        : '📖 Read words & phrases (using letters learned so far!):');
-    const traceTitle = isRu
-      ? `✏️ Прописи: обведи букву «${lesson.letter}» пальцем или мышкой!`
-      : (isPl
-        ? `✏️ Pisanie: obrysuj literę «${lesson.letter}» palcem lub myszką!`
-        : `✏️ Tracing: trace the letter "${lesson.letter}"!`);
     const phonics = getLetterPhonics(lesson.letter, this.lang);
-    const tipTitle = isRu ? 'Совет логопеда:' : (isPl ? 'Wskazówka logopedy:' : 'Speech tip:');
-    const comicTitle = isRu ? '📖 Комикс: нажми на облачко со словами!' : (isPl ? '📖 Komiks: kliknij dymek!' : '📖 Comic: tap the speech bubble!');
-    const syllablesTitle = isRu ? '👣 Дорожка слогов: прошагай и прочитай все!' : (isPl ? '👣 Ścieżka sylab: przeczytaj wszystkie!' : '👣 Syllable track: tap & read all!');
-    const detectiveTitle = isRu
-      ? `🔎 Сыщик: найди все буквы «${lesson.letter}» (${state.foundBubbles.size}/${lesson.targetBubblesCount})`
-      : (isPl
-        ? `🔎 Detektyw: znajdź wszystkie litery «${lesson.letter}» (${state.foundBubbles.size}/${lesson.targetBubblesCount})`
-        : `🔎 Detective: find all "${lesson.letter}" letters (${state.foundBubbles.size}/${lesson.targetBubblesCount})`);
-    const wordsTaskTitle = isRu
-      ? `🎯 В каких словах спряталась буква «${lesson.letter}»? (${state.foundWords.size}/${lesson.targetWordsCount})`
-      : (isPl
-        ? `🎯 W których słowach kryje się litera «${lesson.letter}»? (${state.foundWords.size}/${lesson.targetWordsCount})`
-        : `🎯 Which words have the letter "${lesson.letter}"? (${state.foundWords.size}/${lesson.targetWordsCount})`);
-    const posDoneCount = Math.min(state.posRoundIdx, (lesson.positionRounds || []).length);
-    const posTaskTitle = isRu
-      ? `🚂 Где стоит буква «${lesson.letter}» в слове? (${posDoneCount}/${(lesson.positionRounds || []).length})`
-      : (isPl
-        ? `🚂 Gdzie jest litera «${lesson.letter}» w słowie? (${posDoneCount}/${(lesson.positionRounds || []).length})`
-        : `🚂 Where is "${lesson.letter}" in the word? (${posDoneCount}/${(lesson.positionRounds || []).length})`);
-    const missDoneCount = Math.min(state.missingRoundIdx, (lesson.missingLetterRounds || []).length);
-    const missTaskTitle = isRu
-      ? `🧩 Почини слово: вставь букву! (${missDoneCount}/${(lesson.missingLetterRounds || []).length})`
-      : (isPl
-        ? `🧩 Napraw słowo: wstaw literę! (${missDoneCount}/${(lesson.missingLetterRounds || []).length})`
-        : `🧩 Fix the word: pick the missing letter! (${missDoneCount}/${(lesson.missingLetterRounds || []).length})`);
-
-    const highlightLetterInWord = (word, targetLetter, isFound) => {
-      if (!isFound) return word;
-      return word
-        .split('')
-        .map(ch => ch.toUpperCase() === targetLetter.toUpperCase()
-          ? `<span class="primer-word-hl">${ch}</span>`
-          : ch)
-        .join('');
-    };
+    const maxUnlockedIdx = this.getMaxUnlockedStepIdx(steps, state);
+    const activeStep = steps[state.currentStepIdx] || steps[0];
 
     return `
       <div class="ab-modal-backdrop" id="ab-modal-close-bg"></div>
@@ -644,181 +981,89 @@ export class AlphabetGame {
               <button class="primer-listen-btn" id="ab-btn-speak" title="${speakText}">
                 🔊 ${speakText}
               </button>
-              <button class="primer-master-btn ${isMastered ? 'is-mastered' : ''}" id="ab-btn-master-letter">
-                ${masterBtnLabel}
-              </button>
+              <span class="primer-master-pill ${isMastered ? 'is-mastered' : ''}" id="ab-btn-master-letter">
+                ${masterPillLabel}
+              </span>
             </div>
           </div>
 
           <button class="ab-action-btn" id="ab-btn-next" title="Следующая буква">▶</button>
         </div>
 
-        <!-- Логопедическая подсказка -->
-        <div class="primer-tip-box" id="primer-tip-box">
-          <span class="primer-tip-icon">👩‍⚕️</span>
-          <div class="primer-tip-content">
-            <strong>${tipTitle}</strong> ${lesson.tipText}
-            ${phonics ? `<div class="primer-phoneme-cue">🎯 ${phonics.cue}</div>` : ''}
-          </div>
-          <button class="primer-tip-audio-btn" id="primer-btn-tip-speak" title="${speakText}">🔊</button>
+        <!-- Полоса шагов урока (по 1 заданию на экране) -->
+        <div class="primer-stepper-bar" id="primer-stepper-bar" role="tablist">
+          ${steps.map((st, idx) => {
+            const isDone = state.completedSteps.has(st.id);
+            const isCurrent = !state.showVictory && state.currentStepIdx === idx;
+            const isLocked = !isMastered && idx > maxUnlockedIdx;
+            const lbl = st.label[this.lang] || st.label.ru;
+            return `
+              <button type="button"
+                      class="primer-stepper-pill ${isCurrent ? 'is-current' : ''} ${isDone ? 'is-done' : ''} ${isLocked ? 'is-locked' : ''}"
+                      data-step-idx="${idx}"
+                      ${isLocked ? 'disabled' : ''}>
+                <span class="primer-stepper-num">${isDone ? '✓' : (isLocked ? '🔒' : st.icon)}</span>
+                <span class="primer-stepper-txt">${lbl}</span>
+              </button>
+            `;
+          }).join('')}
         </div>
 
-        <!-- Сетка разворота: Комикс + Дорожка слогов + 4 Игровых задания -->
-        <div class="primer-spread-grid">
-          <!-- БЛОК 1: КОМИКС -->
-          <div class="primer-section primer-comic-section">
-            <div class="primer-section-title">${comicTitle}</div>
-            <div class="primer-comic-panels">
-              ${lesson.comic.map((panel, idx) => `
-                <div class="primer-comic-panel" data-panel-idx="${idx}">
-                  <div class="primer-comic-caption">${panel.caption}</div>
-                  <div class="primer-comic-stage">
-                    <div class="primer-comic-avatars">
-                      <span class="primer-comic-avatar">${panel.avatar}</span>
-                      <span class="primer-comic-scene">${panel.scene}</span>
-                    </div>
-                    <button class="primer-speech-bubble" data-spoken="${panel.spoken}">
-                      <span class="primer-bubble-text">${panel.bubble}</span>
-                      <span class="primer-bubble-sound">🔊</span>
-                    </button>
-                  </div>
-                </div>
-              `).join('')}
+        ${state.showVictory
+          ? this.renderLessonVictoryHTML(lesson)
+          : `
+            <div class="primer-step-stage" id="primer-step-stage">
+              ${this.renderActiveStepHTML(lesson, state, activeStep)}
             </div>
-          </div>
-
-          <!-- БЛОК 2: ДОРОЖКА СЛОГОВ -->
-          <div class="primer-section primer-syllables-section ${state.syllablesRewarded ? 'section-completed' : ''}">
-            <div class="primer-section-title">
-              <span>${syllablesTitle}</span>
-              ${state.syllablesRewarded ? '<span class="primer-done-badge">⭐ +1</span>' : ''}
+            <div class="primer-step-footer" id="primer-step-footer">
+              ${this.renderStepFooterHTML(lesson, state, steps)}
             </div>
-            <div class="primer-syllable-track">
-              ${lesson.syllables.map((syl, idx) => {
-                const isRead = state.readSyllables.has(idx);
-                const isWalkerHere = state.activeSyllableIdx === idx;
-                return `
-                  <button class="primer-syllable-stone ${isRead ? 'read' : ''} ${isWalkerHere ? 'active-walker' : ''}" data-syl="${syl}" data-idx="${idx}">
-                    <span class="primer-walker-icon">${isWalkerHere ? '🐾' : (isRead ? '✓' : '•')}</span>
-                    <span class="primer-syllable-text">${syl}</span>
-                  </button>
-                `;
-              }).join('<span class="primer-track-arrow">➔</span>')}
-            </div>
-          </div>
-
-          ${lesson.cumulativeWords && lesson.cumulativeWords.length ? `
-            <!-- БЛОК 2.5: ЧИТАЕМ ПЕРВЫЕ СЛОВА И ФРАЗЫ ПО БУКВАРЮ -->
-            <div class="primer-section primer-cumulative-section">
-              <div class="primer-section-title">${cumulativeTitle}</div>
-              <div class="bukvar-milestone-chips">
-                ${lesson.cumulativeWords.map(cw => `
-                  <button class="bukvar-milestone-chip" data-read="${cw}">
-                    <span>${cw}</span>
-                    <span class="bukvar-chip-audio">🔊</span>
-                  </button>
-                `).join('')}
-              </div>
-            </div>
-          ` : ''}
-
-          <!-- БЛОК 2.8: ПРОПИСИ — ОБВЕДИ БУКВУ -->
-          <div class="primer-section primer-trace-section ${state.tracedRewarded ? 'section-completed' : ''}">
-            <div class="primer-section-title">
-              <span>${traceTitle}</span>
-              ${state.tracedRewarded ? '<span class="primer-done-badge">⭐ +1</span>' : ''}
-            </div>
-            <div id="primer-trace-host"></div>
-          </div>
-
-          <!-- БЛОК 3: ЗАДАНИЕ 1 — БУКВЕННЫЙ СЫЩИК -->
-          <div class="primer-section primer-detective-section ${state.bubblesRewarded ? 'section-completed' : ''}">
-            <div class="primer-section-title">
-              <span id="primer-detective-title">${detectiveTitle}</span>
-              ${state.bubblesRewarded ? '<span class="primer-done-badge">⭐ +1</span>' : ''}
-            </div>
-            <div class="primer-detective-grid">
-              ${lesson.detectiveBubbles.map((b) => {
-                const isFound = state.foundBubbles.has(b.id);
-                return `
-                  <button class="primer-bubble-btn ${isFound ? 'found' : ''}"
-                          data-bubble-id="${b.id}"
-                          data-letter="${b.letter}"
-                          data-is-target="${b.isTarget}">
-                    ${b.letter}
-                  </button>
-                `;
-              }).join('')}
-            </div>
-          </div>
-
-          <!-- БЛОК 4: ЗАДАНИЕ 2 — СЛОВА С ЭТОЙ БУКВОЙ -->
-          <div class="primer-section primer-words-section ${state.wordsRewarded ? 'section-completed' : ''}">
-            <div class="primer-section-title">
-              <span id="primer-words-title">${wordsTaskTitle}</span>
-              ${state.wordsRewarded ? '<span class="primer-done-badge">⭐ +1</span>' : ''}
-            </div>
-            <div class="primer-words-grid">
-              ${lesson.wordChoices.map((w, idx) => {
-                const isFound = state.foundWords.has(idx);
-                return `
-                  <button class="primer-word-card ${isFound ? 'found' : ''}"
-                          data-word-idx="${idx}"
-                          data-word="${w.word}"
-                          data-has-letter="${w.hasLetter}">
-                    <span class="primer-word-emoji">${w.emoji}</span>
-                    <span class="primer-word-label">${highlightLetterInWord(w.word, lesson.letter, isFound)}</span>
-                  </button>
-                `;
-              }).join('')}
-            </div>
-          </div>
-
-          <!-- БЛОК 5: ЗАДАНИЕ 3 — ПОЗИЦИЯ БУКВЫ В СЛОВЕ -->
-          <div class="primer-section primer-pos-section ${state.posRewarded ? 'section-completed' : ''}">
-            <div class="primer-section-title">
-              <span id="primer-pos-title">${posTaskTitle}</span>
-              ${state.posRewarded ? '<span class="primer-done-badge">⭐ +1</span>' : ''}
-            </div>
-            <div id="primer-pos-body">
-              ${this.renderPosBodyHTML(lesson, state)}
-            </div>
-          </div>
-
-          <!-- БЛОК 6: ЗАДАНИЕ 4 — ПОЧИНИ СЛОВО -->
-          <div class="primer-section primer-missing-section ${state.missingRewarded ? 'section-completed' : ''}">
-            <div class="primer-section-title">
-              <span id="primer-missing-title">${missTaskTitle}</span>
-              ${state.missingRewarded ? '<span class="primer-done-badge">⭐ +1</span>' : ''}
-            </div>
-            <div id="primer-missing-body">
-              ${this.renderMissingBodyHTML(lesson, state)}
-            </div>
-          </div>
-        </div>
+          `}
       </div>
     `;
   }
 
   openLetterModal(index) {
+    if (this.lessonVictoryTimer) {
+      clearTimeout(this.lessonVictoryTimer);
+      this.lessonVictoryTimer = null;
+    }
+    this.destroyModalTracer();
     const data = this.getActiveAlphabetList();
     this.selectedDigraph = null;
     this.selectedLetterItem = data[index];
     this.selectedLetterIndex = index;
     this.currentLesson = getLetterLesson(this.selectedLetterItem.letter, this.lang);
+    this.lessonSteps = this.buildLessonSteps(this.currentLesson);
+
+    const savedCompleted = this.loadCompletedStepsForLetter(this.currentLesson.letter, this.lang);
+    const lesson = this.currentLesson;
+    const isSyllDone = savedCompleted.has('syllables');
+    const isDetDone = savedCompleted.has('detective');
+    const isWordsDone = savedCompleted.has('words');
+    const isPosDone = savedCompleted.has('pos');
+    const isMissDone = savedCompleted.has('missing');
+
+    const firstIncompleteIdx = this.lessonSteps.findIndex(s => !savedCompleted.has(s.id));
+    const startIdx = (savedCompleted.size > 0 && firstIncompleteIdx >= 0) ? firstIncompleteIdx : 0;
+
     this.lessonState = {
-      readSyllables: new Set(),
-      syllablesRewarded: false,
-      tracedRewarded: false,
-      foundBubbles: new Set(),
-      bubblesRewarded: false,
-      foundWords: new Set(),
-      wordsRewarded: false,
+      readSyllables: isSyllDone ? new Set(lesson.syllables.map((_, i) => i)) : new Set(),
+      syllablesRewarded: isSyllDone,
+      tracedRewarded: savedCompleted.has('trace'),
+      foundBubbles: isDetDone ? new Set(lesson.detectiveBubbles.filter(b => b.isTarget).map(b => b.id)) : new Set(),
+      bubblesRewarded: isDetDone,
+      foundWords: isWordsDone ? new Set(lesson.wordChoices.map((w, i) => w.hasLetter ? i : -1).filter(i => i >= 0)) : new Set(),
+      wordsRewarded: isWordsDone,
       activeSyllableIdx: -1,
-      posRoundIdx: 0,
-      posRewarded: false,
-      missingRoundIdx: 0,
-      missingRewarded: false
+      posRoundIdx: isPosDone ? (lesson.positionRounds || []).length : 0,
+      posRewarded: isPosDone,
+      missingRoundIdx: isMissDone ? (lesson.missingLetterRounds || []).length : 0,
+      missingRewarded: isMissDone,
+      completedSteps: savedCompleted,
+      currentStepIdx: startIdx,
+      showVictory: false,
+      justEarnedMasteryBonus: false
     };
 
     sound.playLetterClick();
@@ -964,11 +1209,16 @@ export class AlphabetGame {
   }
 
   closeLetterModal() {
+    if (this.lessonVictoryTimer) {
+      clearTimeout(this.lessonVictoryTimer);
+      this.lessonVictoryTimer = null;
+    }
     this.destroyModalTracer();
     this.selectedLetterItem = null;
     this.selectedDigraph = null;
     this.currentLesson = null;
     this.lessonState = null;
+    this.lessonSteps = [];
     sound.stopSpeech();
     const modal = this.container.querySelector('#ab-modal');
     if (modal) {
@@ -989,20 +1239,171 @@ export class AlphabetGame {
   }
 
   updateMasterButtonUI(isMastered) {
-    const btn = this.container.querySelector('#ab-btn-master-letter');
-    if (!btn) return;
+    const pill = this.container.querySelector('#ab-btn-master-letter');
+    if (!pill) return;
     const isRu = this.lang === 'ru';
     const isPl = this.lang === 'pl';
-    btn.classList.toggle('is-mastered', isMastered);
-    btn.textContent = isMastered
-      ? (isRu ? '✅ Выучено!' : (isPl ? '✅ Umiem!' : '✅ Learned!'))
-      : (isRu ? '☑️ Буква выучена!' : (isPl ? '☑️ Litera poznana!' : '☑️ Mark learned!'));
+    const steps = this.lessonSteps || [];
+    const exSteps = this.getLessonExerciseSteps(steps);
+    const done = this.lessonState ? exSteps.filter(s => this.lessonState.completedSteps.has(s.id)).length : 0;
+    pill.classList.toggle('is-mastered', isMastered);
+    pill.textContent = isMastered
+      ? (isRu ? '✅ Выучена!' : (isPl ? '✅ Umiem!' : '✅ Learned!'))
+      : `${done}/${exSteps.length}`;
   }
 
-  completeLessonMastery() {
-    if (!this.currentLesson) return;
-    this.markLetterMastered(this.currentLesson.letter);
-    this.updateMasterButtonUI(true);
+  refreshStepChromeUI() {
+    if (!this.lessonState || !this.currentLesson) return;
+    const isMastered = this.masteredLetters.has(this.currentLesson.letter.toUpperCase());
+    this.updateMasterButtonUI(isMastered);
+
+    const steps = this.lessonSteps || [];
+    const maxUnlockedIdx = this.getMaxUnlockedStepIdx(steps, this.lessonState);
+    const bar = this.container.querySelector('#primer-stepper-bar');
+    if (bar) {
+      bar.querySelectorAll('.primer-stepper-pill').forEach((btn) => {
+        const idx = parseInt(btn.dataset.stepIdx, 10);
+        const st = steps[idx];
+        if (!st) return;
+        const isDone = this.lessonState.completedSteps.has(st.id);
+        const isCurrent = !this.lessonState.showVictory && this.lessonState.currentStepIdx === idx;
+        const isLocked = !isMastered && idx > maxUnlockedIdx;
+        btn.classList.toggle('is-done', isDone);
+        btn.classList.toggle('is-current', isCurrent);
+        btn.classList.toggle('is-locked', isLocked);
+        btn.disabled = isLocked;
+        const numEl = btn.querySelector('.primer-stepper-num');
+        if (numEl) numEl.textContent = isDone ? '✓' : (isLocked ? '🔒' : st.icon);
+      });
+    }
+
+    const footerEl = this.container.querySelector('#primer-step-footer');
+    if (footerEl && !this.lessonState.showVictory) {
+      footerEl.innerHTML = this.renderStepFooterHTML(this.currentLesson, this.lessonState, steps);
+      this.attachStepFooterEvents();
+    }
+  }
+
+  goToLessonStep(stepIdx) {
+    if (!this.lessonState || !this.currentLesson) return;
+    const steps = this.lessonSteps || [];
+    if (stepIdx < 0 || stepIdx >= steps.length) return;
+    const maxUnlockedIdx = this.getMaxUnlockedStepIdx(steps, this.lessonState);
+    if (stepIdx > maxUnlockedIdx) return;
+
+    if (this.lessonVictoryTimer) {
+      clearTimeout(this.lessonVictoryTimer);
+      this.lessonVictoryTimer = null;
+    }
+    this.destroyModalTracer();
+    this.lessonState.showVictory = false;
+    this.lessonState.currentStepIdx = stepIdx;
+
+    const modal = this.container.querySelector('#ab-modal');
+    if (modal && this.selectedLetterItem) {
+      modal.innerHTML = this.renderLetterModalContent(this.selectedLetterItem);
+      const box = modal.querySelector('.primer-modal-box');
+      if (box) {
+        box.classList.add('no-pop');
+        box.scrollTop = 0;
+      }
+      this.attachModalEvents();
+    }
+  }
+
+  showLessonVictory() {
+    if (!this.lessonState || !this.currentLesson || !this.selectedLetterItem) return;
+    if (this.lessonVictoryTimer) {
+      clearTimeout(this.lessonVictoryTimer);
+      this.lessonVictoryTimer = null;
+    }
+    this.destroyModalTracer();
+    this.lessonState.showVictory = true;
+    const modal = this.container.querySelector('#ab-modal');
+    if (modal) {
+      modal.innerHTML = this.renderLetterModalContent(this.selectedLetterItem);
+      const box = modal.querySelector('.primer-modal-box');
+      if (box) {
+        box.classList.add('no-pop');
+        box.scrollTop = 0;
+      }
+      this.attachModalEvents();
+    }
+  }
+
+  markStepDone(stepId, { autoAdvanceVictory = false } = {}) {
+    if (!this.lessonState || !this.currentLesson || !stepId) return false;
+    const wasAlreadyDone = this.lessonState.completedSteps.has(stepId);
+    if (!wasAlreadyDone) {
+      this.lessonState.completedSteps.add(stepId);
+      if (stepId !== 'intro') {
+        this.lessonState.completedSteps.add('intro');
+      }
+      this.saveCompletedStepsForLetter(this.currentLesson.letter, this.lessonState.completedSteps, this.lang);
+    }
+
+    const exerciseSteps = this.getLessonExerciseSteps(this.lessonSteps);
+    const allDone = exerciseSteps.length > 0 && exerciseSteps.every(s => this.lessonState.completedSteps.has(s.id));
+
+    if (allDone) {
+      const newlyMastered = this.markLetterMastered(this.currentLesson.letter);
+      if (newlyMastered) {
+        this.lessonState.justEarnedMasteryBonus = true;
+        this.onStarEarned(3);
+        addPetXp(10, this.getActivePlayerId(), { isTreat: false, notify: true });
+        recordAttempt({ kind: 'letter', lang: this.lang, item: this.currentLesson.letter, ok: true, mode: 'letters' });
+        sound.playSuccess();
+        this.onWinEffect();
+      }
+      this.refreshStepChromeUI();
+      if (autoAdvanceVictory && !wasAlreadyDone) {
+        const savedIdx = this.selectedLetterIndex;
+        if (this.lessonVictoryTimer) clearTimeout(this.lessonVictoryTimer);
+        this.lessonVictoryTimer = setTimeout(() => {
+          this.lessonVictoryTimer = null;
+          if (!this.lessonState || this.selectedLetterIndex !== savedIdx) return;
+          this.showLessonVictory();
+        }, 850);
+      }
+      return true;
+    }
+
+    this.refreshStepChromeUI();
+    return false;
+  }
+
+  attachStepFooterEvents() {
+    const nextStepBtn = this.container.querySelector('#primer-step-next-btn');
+    if (!nextStepBtn || !this.lessonState) return;
+    nextStepBtn.addEventListener('click', () => {
+      sound.playLetterClick();
+      const steps = this.lessonSteps || [];
+      const curStep = steps[this.lessonState.currentStepIdx];
+      if (curStep && curStep.id === 'intro') {
+        if (!this.lessonState.completedSteps.has('intro')) {
+          this.lessonState.completedSteps.add('intro');
+          this.saveCompletedStepsForLetter(this.currentLesson.letter, this.lessonState.completedSteps, this.lang);
+        }
+        if (steps.length > 1) {
+          this.goToLessonStep(1);
+        }
+        return;
+      }
+
+      const exerciseSteps = this.getLessonExerciseSteps(steps);
+      const allExDone = exerciseSteps.length > 0 && exerciseSteps.every(s => this.lessonState.completedSteps.has(s.id));
+      if (allExDone) {
+        this.showLessonVictory();
+        return;
+      }
+
+      const nextIncomplete = steps.findIndex((s, i) => i > this.lessonState.currentStepIdx && !this.lessonState.completedSteps.has(s.id));
+      const fallbackFirst = steps.findIndex(s => s.isExercise && !this.lessonState.completedSteps.has(s.id));
+      const targetIdx = nextIncomplete >= 0
+        ? nextIncomplete
+        : (fallbackFirst >= 0 ? fallbackFirst : Math.min(steps.length - 1, this.lessonState.currentStepIdx + 1));
+      this.goToLessonStep(targetIdx);
+    });
   }
 
   attachModalEvents() {
@@ -1011,7 +1412,6 @@ export class AlphabetGame {
     const closeBg = this.container.querySelector('#ab-modal-close-bg');
     const phonemeBtn = this.container.querySelector('#ab-btn-phoneme');
     const speakBtn = this.container.querySelector('#ab-btn-speak');
-    const masterBtn = this.container.querySelector('#ab-btn-master-letter');
     const tipSpeakBtn = this.container.querySelector('#primer-btn-tip-speak');
     const prevBtn = this.container.querySelector('#ab-btn-prev');
     const nextBtn = this.container.querySelector('#ab-btn-next');
@@ -1033,13 +1433,6 @@ export class AlphabetGame {
       });
     }
 
-    if (masterBtn && this.currentLesson) {
-      masterBtn.addEventListener('click', () => {
-        const nowMastered = this.toggleLetterMastered(this.currentLesson.letter);
-        this.updateMasterButtonUI(nowMastered);
-      });
-    }
-
     if (tipSpeakBtn && this.currentLesson) {
       tipSpeakBtn.addEventListener('click', () => {
         sound.playLetterClick();
@@ -1050,6 +1443,35 @@ export class AlphabetGame {
 
     if (prevBtn) prevBtn.addEventListener('click', () => this.navigateLetter(-1));
     if (nextBtn) nextBtn.addEventListener('click', () => this.navigateLetter(1));
+
+    // Навигация по полосе шагов
+    if (modalEl) {
+      modalEl.querySelectorAll('.primer-stepper-pill').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const idx = parseInt(btn.dataset.stepIdx, 10);
+          if (!Number.isNaN(idx)) {
+            sound.playLetterClick();
+            this.goToLessonStep(idx);
+          }
+        });
+      });
+    }
+
+    if (this.lessonState && this.lessonState.showVictory) {
+      const vicNext = this.container.querySelector('#ab-victory-next');
+      const vicClose = this.container.querySelector('#ab-victory-close');
+      const vicReplay = this.container.querySelector('#ab-victory-replay');
+      if (vicNext) vicNext.addEventListener('click', () => this.navigateLetter(1));
+      if (vicClose) vicClose.addEventListener('click', () => this.closeLetterModal());
+      if (vicReplay) vicReplay.addEventListener('click', () => {
+        sound.playLetterClick();
+        this.lessonState.justEarnedMasteryBonus = false;
+        this.goToLessonStep(0);
+      });
+      return;
+    }
+
+    this.attachStepFooterEvents();
 
     // Первые слова и фразы по Букварю внутри урока
     if (modalEl) {
@@ -1071,6 +1493,11 @@ export class AlphabetGame {
         bubble.classList.add('bubble-pop');
         const text = bubble.dataset.spoken || '';
         sound.speakPhrase(text, this.lang);
+        if (this.lessonState && this.currentLesson && !this.lessonState.completedSteps.has('intro')) {
+          this.lessonState.completedSteps.add('intro');
+          this.saveCompletedStepsForLetter(this.currentLesson.letter, this.lessonState.completedSteps, this.lang);
+          this.refreshStepChromeUI();
+        }
       });
     });
 
@@ -1104,7 +1531,6 @@ export class AlphabetGame {
         if (!this.lessonState.syllablesRewarded &&
             this.lessonState.readSyllables.size >= this.currentLesson.syllables.length) {
           this.lessonState.syllablesRewarded = true;
-          this.completeLessonMastery();
           sound.playSuccess();
           this.onStarEarned(1);
           this.onWinEffect();
@@ -1117,6 +1543,7 @@ export class AlphabetGame {
               titleEl.insertAdjacentHTML('beforeend', '<span class="primer-done-badge">⭐ +1</span>');
             }
           }
+          this.markStepDone('syllables', { autoAdvanceVictory: true });
         }
       });
     });
@@ -1136,7 +1563,6 @@ export class AlphabetGame {
           if (!this.lessonState || this.currentLesson !== lessonRef) return;
           if (!this.lessonState.tracedRewarded) {
             this.lessonState.tracedRewarded = true;
-            this.completeLessonMastery();
             this.onStarEarned(1);
             this.onWinEffect();
             const sec = this.container.querySelector('.primer-trace-section');
@@ -1147,6 +1573,7 @@ export class AlphabetGame {
                 titleEl.insertAdjacentHTML('beforeend', '<span class="primer-done-badge">⭐ +1</span>');
               }
             }
+            this.markStepDone('trace', { autoAdvanceVictory: true });
           }
         }
       });
@@ -1187,7 +1614,6 @@ export class AlphabetGame {
           if (!this.lessonState.bubblesRewarded &&
               this.lessonState.foundBubbles.size >= this.currentLesson.targetBubblesCount) {
             this.lessonState.bubblesRewarded = true;
-            this.completeLessonMastery();
             this.onStarEarned(1);
             this.onWinEffect();
 
@@ -1199,6 +1625,7 @@ export class AlphabetGame {
                 titleEl.insertAdjacentHTML('beforeend', '<span class="primer-done-badge">⭐ +1</span>');
               }
             }
+            this.markStepDone('detective', { autoAdvanceVictory: true });
           }
         } else {
           btn.classList.add('wrong');
@@ -1249,7 +1676,6 @@ export class AlphabetGame {
           if (!this.lessonState.wordsRewarded &&
               this.lessonState.foundWords.size >= this.currentLesson.targetWordsCount) {
             this.lessonState.wordsRewarded = true;
-            this.completeLessonMastery();
             this.onStarEarned(1);
             this.onWinEffect();
 
@@ -1261,6 +1687,7 @@ export class AlphabetGame {
                 titleEl.insertAdjacentHTML('beforeend', '<span class="primer-done-badge">⭐ +1</span>');
               }
             }
+            this.markStepDone('words', { autoAdvanceVictory: true });
           }
         } else {
           card.classList.add('wrong');
@@ -1320,7 +1747,6 @@ export class AlphabetGame {
             }
             if (this.lessonState.posRoundIdx >= total && !this.lessonState.posRewarded) {
               this.lessonState.posRewarded = true;
-              this.completeLessonMastery();
               this.onStarEarned(1);
               this.onWinEffect();
               const sec = this.container.querySelector('.primer-pos-section');
@@ -1331,6 +1757,7 @@ export class AlphabetGame {
                   st.insertAdjacentHTML('beforeend', '<span class="primer-done-badge">⭐ +1</span>');
                 }
               }
+              this.markStepDone('pos', { autoAdvanceVictory: true });
             }
             const curBody = this.container.querySelector('#primer-pos-body');
             if (curBody) {
@@ -1396,7 +1823,6 @@ export class AlphabetGame {
             }
             if (this.lessonState.missingRoundIdx >= total && !this.lessonState.missingRewarded) {
               this.lessonState.missingRewarded = true;
-              this.completeLessonMastery();
               this.onStarEarned(1);
               this.onWinEffect();
               const sec = this.container.querySelector('.primer-missing-section');
@@ -1407,6 +1833,7 @@ export class AlphabetGame {
                   st.insertAdjacentHTML('beforeend', '<span class="primer-done-badge">⭐ +1</span>');
                 }
               }
+              this.markStepDone('missing', { autoAdvanceVictory: true });
             }
             const curBody = this.container.querySelector('#primer-missing-body');
             if (curBody) {
@@ -1435,6 +1862,10 @@ export class AlphabetGame {
     if (this.speakTimer) {
       clearTimeout(this.speakTimer);
       this.speakTimer = null;
+    }
+    if (this.lessonVictoryTimer) {
+      clearTimeout(this.lessonVictoryTimer);
+      this.lessonVictoryTimer = null;
     }
     this.quizAnswered = false;
     const rawData = this.getActiveAlphabetList();

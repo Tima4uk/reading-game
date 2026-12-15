@@ -1,6 +1,6 @@
 // Кабинет родителя (/parent): статистика двух сыновей, умное повторение и свой словарь семьи
 
-import { sound } from './audio.js?v=45';
+import { sound } from './audio.js?v=46';
 import {
   loadLearningStats,
   clearLearningStats,
@@ -14,7 +14,7 @@ import {
   deleteCustomWord,
   uploadCustomWord,
   syncCustomWordsWithServer
-} from './learning-store.js?v=45';
+} from './learning-store.js?v=46';
 import {
   LIFE_PASSPORT_QUESTS,
   loadLifePassport,
@@ -24,7 +24,7 @@ import {
   PET_SPECIES,
   computeDailyQuestState,
   loadDailyQuestClaims
-} from './companion.js?v=45';
+} from './companion.js?v=46';
 
 const PARENT_GATE_KEY = 'reading_game_parent_unlocked';
 const CUSTOM_WORD_EMOJIS = ['⭐', '🐱', '🐶', '🦕', '🚀', '🚗', '⚽', '🍕', '🎂', '👨‍👩‍👦', '🧸', '🏠', '🌈', '🎸'];
@@ -66,7 +66,7 @@ const COPY = {
     blitz: 'Блиц-рекорд',
     weekTitle: 'Активность за 7 дней',
     modesTitle: 'Любимые разделы',
-    modeNames: { letters: 'Буквы', reading: 'Чтение', words: 'Слова', translate: 'Перевод' },
+    modeNames: { letters: 'Буквы', reading: 'Чтение', books: 'Книжки', words: 'Слова', translate: 'Перевод' },
     reviewHint: 'Эти буквы и слова игры автоматически подбирают чаще, чтобы мягко их закрепить:',
     reviewEmpty: 'Ошибок пока нет — отличная работа! ✨',
     strongTitle: 'Получается уверенно:',
@@ -113,7 +113,7 @@ const COPY = {
     blitz: 'Rekord blitz',
     weekTitle: 'Aktywność (7 dni)',
     modesTitle: 'Ulubione tryby',
-    modeNames: { letters: 'Litery', reading: 'Czytanie', words: 'Słowa', translate: 'Tłumacz' },
+    modeNames: { letters: 'Litery', reading: 'Czytanie', books: 'Książki', words: 'Słowa', translate: 'Tłumacz' },
     reviewHint: 'Te litery i słowa pojawiają się w grach częściej, aby je utrwalić:',
     reviewEmpty: 'Brak trudnych słów — świetna robota! ✨',
     strongTitle: 'Idzie świetnie:',
@@ -160,7 +160,7 @@ const COPY = {
     blitz: 'Blitz best',
     weekTitle: 'Last 7 days activity',
     modesTitle: 'Favorite modes',
-    modeNames: { letters: 'Letters', reading: 'Reading', words: 'Words', translate: 'Translate' },
+    modeNames: { letters: 'Letters', reading: 'Reading', books: 'Books', words: 'Words', translate: 'Translate' },
     reviewHint: 'Games automatically surface these letters & words more often to reinforce them:',
     reviewEmpty: 'No tricky items yet — great job! ✨',
     strongTitle: 'Going strong:',
@@ -352,11 +352,13 @@ export class ParentDashboard {
     const petSpec = PET_SPECIES.find(s => s.id === pet.species) || PET_SPECIES[0];
     const petStage = getPetStage(pet.xp);
     const petLabel = (petStage.label && petStage.label[lang]) || petStage.label.ru;
-    const dailyQuest = computeDailyQuestState(stats.daily, loadDailyQuestClaims(playerId));
+    const dailyQuest = computeDailyQuestState(stats.daily, loadDailyQuestClaims(playerId), {
+      difficulty: profile.difficulty === 'hard' ? 'hard' : 'easy'
+    });
     const passportCount = loadLifePassport(playerId).length;
     const maxActs = Math.max(1, ...week.map((d) => Math.max(d.acts, d.stars)));
 
-    const modeTotals = { letters: 0, reading: 0, words: 0, translate: 0 };
+    const modeTotals = { letters: 0, reading: 0, books: 0, words: 0, translate: 0 };
     for (const dayRec of Object.values(stats.daily || {})) {
       if (!dayRec || !dayRec.modes) continue;
       for (const m of Object.keys(modeTotals)) {

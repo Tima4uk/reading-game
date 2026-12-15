@@ -1,7 +1,7 @@
 // Модуль аудио: Синтез звуковых эффектов (Web Audio API), локальные аудиоклипы (assets/audio/) и озвучивание речи (SpeechSynthesis API)
 
-import { getLetterPhonics, getDigraphPhonics } from './phonics.js?v=45';
-import { resolveApiBase } from './sync.js?v=45';
+import { getLetterPhonics, getDigraphPhonics } from './phonics.js?v=46';
+import { resolveApiBase } from './sync.js?v=46';
 
 // Произношение отдельных букв (чтобы согласные не проглатывались как предлоги, а Ъ/Ь не молчали)
 const RU_LETTER_SPOKEN = {
@@ -76,11 +76,11 @@ const PL_LETTER_SPOKEN = {
 };
 
 const EN_LETTER_SPOKEN = {
-  'A': 'A', 'B': 'B', 'C': 'C', 'D': 'D', 'E': 'E',
-  'F': 'F', 'G': 'G', 'H': 'H', 'I': 'I', 'J': 'J',
-  'K': 'K', 'L': 'L', 'M': 'M', 'N': 'N', 'O': 'O',
-  'P': 'P', 'Q': 'Q', 'R': 'R', 'S': 'S', 'T': 'T',
-  'U': 'U', 'V': 'V', 'W': 'W', 'X': 'X', 'Y': 'Y', 'Z': 'Z'
+  'A': 'ay', 'B': 'bee', 'C': 'see', 'D': 'dee', 'E': 'ee',
+  'F': 'eff', 'G': 'gee', 'H': 'aitch', 'I': 'eye', 'J': 'jay',
+  'K': 'kay', 'L': 'ell', 'M': 'em', 'N': 'en', 'O': 'oh',
+  'P': 'pee', 'Q': 'cue', 'R': 'are', 'S': 'ess', 'T': 'tee',
+  'U': 'you', 'V': 'vee', 'W': 'double u', 'X': 'ex', 'Y': 'why', 'Z': 'zee'
 };
 
 // Словарь точного фонетического произношения для русских слов и слогов (исправление Е -> Ё и ударений для TTS)
@@ -455,24 +455,24 @@ const EN_SPOKEN_OVERRIDES = {
   'FOX / BOX': 'box'
 };
 
-// Чистые протяжные звуки для плавного чтения по слогам («ммм» + «ааа» -> «ма») без посторонних слов-примеров
+// Чистые протяжные звуки для плавного чтения по слогам (без утроения букв)
 const BLEND_STRETCH_SOUNDS = {
   ru: {
-    'А': 'ааа', 'О': 'ооо', 'У': 'ууу', 'И': 'иии', 'Ы': 'ыыы',
-    'Е': 'еее', 'Ё': 'ёёё', 'Э': 'эээ', 'Ю': 'ююю', 'Я': 'яяя',
-    'М': 'ммм', 'С': 'ссс', 'Х': 'ххх', 'Л': 'ллл', 'Н': 'ннн',
-    'Ш': 'шшш', 'Р': 'ррр', 'В': 'ввв', 'З': 'ззз', 'Ж': 'жжж',
-    'Ф': 'ффф', 'Щ': 'щщщ'
+    'А': 'а', 'О': 'о', 'У': 'у', 'И': 'и', 'Ы': 'ы',
+    'Е': 'е', 'Ё': 'ё', 'Э': 'э', 'Ю': 'ю', 'Я': 'я',
+    'М': 'м', 'С': 'с', 'Х': 'х', 'Л': 'л', 'Н': 'н',
+    'Ш': 'ш', 'Р': 'р', 'В': 'в', 'З': 'з', 'Ж': 'ж',
+    'Ф': 'ф', 'Щ': 'щ'
   },
   pl: {
-    'A': 'aaa', 'Ą': 'ąąą', 'E': 'eee', 'Ę': 'ęęę', 'I': 'iii',
-    'O': 'ooo', 'Ó': 'uuu', 'U': 'uuu', 'Y': 'yyy',
-    'L': 'lll', 'M': 'mmm', 'N': 'nnn', 'R': 'rrr', 'S': 'sss',
-    'Z': 'zzz', 'Ż': 'żżż'
+    'A': 'a', 'Ą': 'ą', 'E': 'e', 'Ę': 'ę', 'I': 'i',
+    'O': 'o', 'Ó': 'u', 'U': 'u', 'Y': 'y',
+    'L': 'l', 'M': 'm', 'N': 'n', 'R': 'r', 'S': 's',
+    'Z': 'z', 'Ż': 'ż'
   },
   en: {
-    'A': 'aaah', 'E': 'eeeh', 'I': 'iiih', 'O': 'oooh', 'U': 'uuuh',
-    'S': 'sss', 'M': 'mmm', 'N': 'nnn', 'Z': 'zzz'
+    'A': 'ah', 'E': 'eh', 'I': 'ih', 'O': 'aw', 'U': 'uh',
+    'S': 'ss', 'M': 'mm', 'N': 'nn', 'Z': 'zz'
   }
 };
 
@@ -512,23 +512,7 @@ export function normalizeWordText(word, lang = 'ru') {
 
 export function stretchSyllableText(syl, spokenSyl, lang = 'ru', mode = 'cv') {
   const base = spokenSyl || normalizeWordText(syl, lang);
-  if (!base) return '';
-
-  if (lang === 'ru') {
-    if (mode !== 'vc') {
-      return base.replace(/([аеёиоуыэюя])(\u0301?)/, '$1$2$1$1');
-    }
-    return base.replace(/^([аеёиоуыэюя])(\u0301?)/, '$1$2$1$1');
-  }
-
-  if (lang === 'pl') {
-    if (mode === 'vc') {
-      return base.replace(/^([aąeęioóuy])/, '$1$1$1');
-    }
-    return base.replace(/([aąeęioóuy])/, '$1$1$1');
-  }
-
-  return base.replace(/([aeiouy])/, '$1$1$1');
+  return base || '';
 }
 
 export function buildBlendSpeechPlan({ left, right, syl, lang = 'ru', mode = 'cv' } = {}) {
@@ -556,11 +540,17 @@ class SoundEngine {
     this.pendingUtterances = [];
     this.audioManifest = null;
     this.audioClipCache = new Map();
+    this.audioBufferCache = new Map();
+    this.activeBufferSource = null;
+    this.activeAudioHandlers = null;
+    this._currentUtterance = null;
+    this._ttsWatchdogTimer = null;
     this.activeClip = null;
     this.sharedAudioEl = typeof Audio !== 'undefined' ? new Audio() : null;
     if (this.sharedAudioEl) {
       this.sharedAudioEl.playsInline = true;
     }
+    this.audioElUnlocked = false;
     this.speechToken = 0;
     this.activeTtsAbort = null;
     this.activeTempAudioUrl = null;
@@ -608,7 +598,7 @@ class SoundEngine {
     if (typeof window === 'undefined' || typeof fetch !== 'function') return;
     if (window.location && window.location.protocol === 'file:') return;
     try {
-      const resp = await fetch('assets/audio/manifest.json?v=45');
+      const resp = await fetch('assets/audio/manifest.json?v=46');
       if (resp && resp.ok) {
         this.audioManifest = await resp.json();
       }
@@ -619,22 +609,63 @@ class SoundEngine {
 
   initAudioContext() {
     if (typeof window === 'undefined') return;
-    // Инициализация при первом взаимодействии пользователя (требование браузеров)
+    // Синхронная разблокировка Web Audio и <audio> при первом жесте пользователя (требование мобильных браузеров)
+    const SILENT_WAV_URI = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
     const unlock = () => {
-      if (!this.ctx) {
-        const AudioCtx = window.AudioContext || window.webkitAudioContext;
-        if (AudioCtx) {
-          this.ctx = new AudioCtx();
+      try {
+        if (!this.ctx) {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (AudioCtx) {
+            this.ctx = new AudioCtx();
+          }
+        }
+        if (this.ctx && this.ctx.state === 'suspended') {
+          this.ctx.resume().catch(() => {});
+        }
+      } catch (_) {}
+
+      if (this.sharedAudioEl && !this.audioElUnlocked) {
+        this.audioElUnlocked = true;
+        try {
+          const el = this.sharedAudioEl;
+          if (!el.src || el.paused) {
+            el.muted = true;
+            el.src = SILENT_WAV_URI;
+            const p = el.play();
+            if (p && typeof p.then === 'function') {
+              p.then(() => {
+                try {
+                  el.pause();
+                  el.currentTime = 0;
+                } catch (_) {}
+                el.muted = false;
+              }).catch(() => {
+                el.muted = false;
+              });
+            } else {
+              el.muted = false;
+            }
+          }
+        } catch (_) {
+          if (this.sharedAudioEl) this.sharedAudioEl.muted = false;
         }
       }
-      if (this.ctx && this.ctx.state === 'suspended') {
-        this.ctx.resume();
-      }
+
       window.removeEventListener('pointerdown', unlock);
+      window.removeEventListener('touchstart', unlock);
       window.removeEventListener('keydown', unlock);
     };
-    window.addEventListener('pointerdown', unlock, { once: true });
-    window.addEventListener('keydown', unlock, { once: true });
+    window.addEventListener('pointerdown', unlock, { passive: true });
+    window.addEventListener('touchstart', unlock, { passive: true });
+    window.addEventListener('keydown', unlock, { passive: true });
+
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible' && this.ctx && this.ctx.state === 'suspended') {
+          this.ctx.resume().catch(() => {});
+        }
+      });
+    }
   }
 
   initVoices() {
@@ -680,6 +711,22 @@ class SoundEngine {
     }
   }
 
+  _detachSharedAudioHandlers() {
+    if (!this.sharedAudioEl || !this.activeAudioHandlers) return;
+    const { onEnded, onError } = this.activeAudioHandlers;
+    if (onEnded) this.sharedAudioEl.removeEventListener('ended', onEnded);
+    if (onError) this.sharedAudioEl.removeEventListener('error', onError);
+    this.activeAudioHandlers = null;
+  }
+
+  _bindSharedAudioHandlers(onEnded, onError) {
+    this._detachSharedAudioHandlers();
+    if (!this.sharedAudioEl) return;
+    this.activeAudioHandlers = { onEnded, onError };
+    if (onEnded) this.sharedAudioEl.addEventListener('ended', onEnded, { once: true });
+    if (onError) this.sharedAudioEl.addEventListener('error', onError, { once: true });
+  }
+
   // Полная остановка текущей и запланированной озвучки
   stopSpeech() {
     this.speechToken++;
@@ -694,6 +741,19 @@ class SoundEngine {
       clearTimeout(this.speakTimer);
       this.speakTimer = null;
     }
+    if (this._ttsWatchdogTimer) {
+      clearTimeout(this._ttsWatchdogTimer);
+      this._ttsWatchdogTimer = null;
+    }
+    if (this.activeBufferSource) {
+      try {
+        this.activeBufferSource.onended = null;
+        this.activeBufferSource.stop();
+        this.activeBufferSource.disconnect();
+      } catch (_) {}
+      this.activeBufferSource = null;
+    }
+    this._detachSharedAudioHandlers();
     if (this.activeClip) {
       try {
         this.activeClip.pause();
@@ -710,12 +770,76 @@ class SoundEngine {
       } catch (_) {}
     }
     this._cleanupTempAudioUrl();
+    this._currentUtterance = null;
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       window.speechSynthesis.cancel();
     }
   }
 
-  // Проигрывание локального аудиофайла по манифесту с запасным переходом на TTS
+  _playDecodedBuffer(audioBuffer, token) {
+    if (!audioBuffer || token !== this.speechToken || !this.speechEnabled) return false;
+    const ctx = this.ensureContext();
+    if (!ctx) return false;
+    try {
+      const source = ctx.createBufferSource();
+      source.buffer = audioBuffer;
+      source.playbackRate.value = Math.min(1.25, Math.max(0.75, this.speechRateMultiplier));
+      source.connect(ctx.destination);
+      this.activeBufferSource = source;
+      source.onended = () => {
+        if (this.activeBufferSource === source) {
+          this.activeBufferSource = null;
+        }
+        try {
+          source.disconnect();
+        } catch (_) {}
+      };
+      source.start(0);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  _playClipViaSharedEl(fullPath, token, onFallback) {
+    if (!this.sharedAudioEl || token !== this.speechToken || !this.speechEnabled) {
+      if (onFallback) onFallback();
+      return;
+    }
+    const audio = this.sharedAudioEl;
+    let fellBack = false;
+    const triggerFallback = () => {
+      if (fellBack || token !== this.speechToken) return;
+      fellBack = true;
+      this._detachSharedAudioHandlers();
+      if (this.activeClip === audio) this.activeClip = null;
+      if (onFallback) onFallback();
+    };
+    try {
+      audio.pause();
+      audio.src = fullPath;
+      audio.preservesPitch = true;
+      if ('webkitPreservesPitch' in audio) {
+        audio.webkitPreservesPitch = true;
+      }
+      audio.playbackRate = Math.min(1.25, Math.max(0.75, this.speechRateMultiplier));
+      this.activeClip = audio;
+      this._bindSharedAudioHandlers(() => {
+        this._detachSharedAudioHandlers();
+        if (this.activeClip === audio && token === this.speechToken) {
+          this.activeClip = null;
+        }
+      }, triggerFallback);
+      const playPromise = audio.play();
+      if (playPromise && typeof playPromise.catch === 'function') {
+        playPromise.catch(() => triggerFallback());
+      }
+    } catch (_) {
+      triggerFallback();
+    }
+  }
+
+  // Проигрывание локального аудиофайла по манифесту (AudioBuffer для мгновенного старта + откат)
   playCustomClip(category, lang, fileKey, onFallback) {
     if (!this.speechEnabled) return true;
     const relPath = fileKey &&
@@ -724,43 +848,42 @@ class SoundEngine {
       this.audioManifest[category][lang] &&
       this.audioManifest[category][lang][fileKey];
 
-    if (!relPath || typeof Audio === 'undefined') {
+    if (!relPath) {
       if (onFallback) onFallback();
       return false;
     }
 
     this.stopSpeech();
+    const token = this.speechToken;
     const fullPath = `assets/audio/${relPath}`;
-    let clip = this.audioClipCache.get(fullPath);
-    if (!clip) {
-      clip = new Audio(fullPath);
-      this.audioClipCache.set(fullPath, clip);
+
+    const cachedBuf = this.audioBufferCache.get(fullPath);
+    if (cachedBuf) {
+      if (this._playDecodedBuffer(cachedBuf, token)) {
+        return true;
+      }
     }
 
-    try {
-      clip.currentTime = 0;
-    } catch (e) {
-      // Игнорируем, если метаданные ещё не загружены
+    const ctx = this.ensureContext();
+    if (ctx && typeof fetch === 'function' && (!window.location || window.location.protocol !== 'file:')) {
+      fetch(fullPath)
+        .then((resp) => (resp && resp.ok ? resp.arrayBuffer() : Promise.reject(new Error('HTTP'))))
+        .then((arrBuf) => ctx.decodeAudioData(arrBuf))
+        .then((decoded) => {
+          this.audioBufferCache.set(fullPath, decoded);
+          if (token !== this.speechToken || !this.speechEnabled) return;
+          if (!this._playDecodedBuffer(decoded, token)) {
+            this._playClipViaSharedEl(fullPath, token, onFallback);
+          }
+        })
+        .catch(() => {
+          if (token !== this.speechToken || !this.speechEnabled) return;
+          this._playClipViaSharedEl(fullPath, token, onFallback);
+        });
+      return true;
     }
-    this.activeClip = clip;
 
-    let fellBack = false;
-    const triggerFallback = () => {
-      if (fellBack || this.activeClip !== clip) return;
-      fellBack = true;
-      this.activeClip = null;
-      if (onFallback) onFallback();
-    };
-
-    clip.addEventListener('error', triggerFallback, { once: true });
-    clip.addEventListener('ended', () => {
-      if (this.activeClip === clip) this.activeClip = null;
-    }, { once: true });
-
-    const playPromise = clip.play();
-    if (playPromise && typeof playPromise.catch === 'function') {
-      playPromise.catch(() => triggerFallback());
-    }
+    this._playClipViaSharedEl(fullPath, token, onFallback);
     return true;
   }
 
@@ -786,6 +909,7 @@ class SoundEngine {
       const triggerFallback = () => {
         if (fellBack || token !== this.speechToken) return;
         fellBack = true;
+        this._detachSharedAudioHandlers();
         if (this.activeClip === audio) this.activeClip = null;
         if (onFallback) onFallback();
       };
@@ -799,12 +923,12 @@ class SoundEngine {
         }
         audio.playbackRate = playbackRate;
         this.activeClip = audio;
-        audio.addEventListener('error', triggerFallback, { once: true });
-        audio.addEventListener('ended', () => {
+        this._bindSharedAudioHandlers(() => {
+          this._detachSharedAudioHandlers();
           if (this.activeClip === audio && token === this.speechToken) {
             this.activeClip = null;
           }
-        }, { once: true });
+        }, triggerFallback);
         const playPromise = audio.play();
         if (playPromise && typeof playPromise.catch === 'function') {
           playPromise.catch(() => triggerFallback());
@@ -826,7 +950,7 @@ class SoundEngine {
     if (ctrl) {
       this.activeTtsAbort = ctrl;
     }
-    const timeoutMs = isOffline ? 600 : 3500;
+    const timeoutMs = isOffline ? 400 : 1100;
     const timeoutId = setTimeout(() => {
       if (ctrl) {
         try {
@@ -842,7 +966,7 @@ class SoundEngine {
         if (token !== this.speechToken) return;
         if (!resp || !resp.ok) {
           if (!isOffline && resp && resp.status === 503) {
-            this.ttsUnavailableUntil = Date.now() + 60000;
+            this.ttsUnavailableUntil = Date.now() + 30000;
           }
           if (onFallback) onFallback();
           return;
@@ -872,7 +996,7 @@ class SoundEngine {
         if (this.activeTtsAbort === ctrl) this.activeTtsAbort = null;
         if (token !== this.speechToken) return;
         if (!isOffline) {
-          this.ttsUnavailableUntil = Date.now() + 60000;
+          this.ttsUnavailableUntil = Date.now() + 30000;
         }
         if (onFallback) onFallback();
       });
@@ -896,6 +1020,7 @@ class SoundEngine {
       const finish = (ok) => {
         if (settled) return;
         settled = true;
+        this._detachSharedAudioHandlers();
         if (this.activeTempAudioUrl === blobUrl) {
           this._cleanupTempAudioUrl();
         } else {
@@ -914,8 +1039,7 @@ class SoundEngine {
         audio.src = blobUrl;
         audio.playbackRate = 1.0;
         this.activeClip = audio;
-        audio.addEventListener('error', () => finish(false), { once: true });
-        audio.addEventListener('ended', () => finish(true), { once: true });
+        this._bindSharedAudioHandlers(() => finish(true), () => finish(false));
         const playPromise = audio.play();
         if (playPromise && typeof playPromise.catch === 'function') {
           playPromise.catch(() => finish(false));
@@ -926,7 +1050,57 @@ class SoundEngine {
     });
   }
 
-  // Очередь последовательных фраз (например «ммм» -> «ааа» -> «ма») без обрыва уже звучащей части
+  _speakSingleBrowserUtterance(synth, text, lang, rate, pitch, token) {
+    if (token !== this.speechToken || !this.speechEnabled) return;
+    if (synth.paused) {
+      try {
+        synth.resume();
+      } catch (_) {}
+    }
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.lang = this.getLangTag(lang);
+    utterance.rate = Math.min(1.5, Math.max(0.55, rate * this.speechRateMultiplier));
+    utterance.pitch = pitch;
+
+    const voice = this.getVoice(lang);
+    if (voice) utterance.voice = voice;
+
+    let started = false;
+    this._currentUtterance = utterance;
+    utterance.onstart = () => {
+      started = true;
+      if (this._ttsWatchdogTimer) {
+        clearTimeout(this._ttsWatchdogTimer);
+        this._ttsWatchdogTimer = null;
+      }
+    };
+    const clearRef = () => {
+      if (this._ttsWatchdogTimer) {
+        clearTimeout(this._ttsWatchdogTimer);
+        this._ttsWatchdogTimer = null;
+      }
+      if (this._currentUtterance === utterance) {
+        this._currentUtterance = null;
+      }
+    };
+    utterance.onend = clearRef;
+    utterance.onerror = clearRef;
+
+    synth.speak(utterance);
+
+    // Watchdog против известного подвисания SpeechSynthesis в Chrome/Safari
+    if (this._ttsWatchdogTimer) clearTimeout(this._ttsWatchdogTimer);
+    this._ttsWatchdogTimer = setTimeout(() => {
+      this._ttsWatchdogTimer = null;
+      if (!started && token === this.speechToken && synth.paused) {
+        try {
+          synth.resume();
+        } catch (_) {}
+      }
+    }, 350);
+  }
+
+  // Очередь последовательных фраз без обрыва уже звучащей части
   _queueUtterances(items, lang, { cancelFirst = true } = {}) {
     if (!this.speechEnabled || !Array.isArray(items) || items.length === 0) {
       return;
@@ -945,6 +1119,11 @@ class SoundEngine {
     const synth = window.speechSynthesis;
     const voice = this.getVoice(lang);
     const enqueueList = (list) => {
+      if (synth.paused) {
+        try {
+          synth.resume();
+        } catch (_) {}
+      }
       for (let i = 0; i < list.length; i++) {
         const item = list[i];
         const utterance = new SpeechSynthesisUtterance(item.text);
@@ -952,6 +1131,7 @@ class SoundEngine {
         utterance.rate = Math.min(1.5, Math.max(0.55, (item.rate ?? 0.85) * this.speechRateMultiplier));
         utterance.pitch = item.pitch ?? 1.05;
         if (voice) utterance.voice = voice;
+        this._currentUtterance = utterance;
         synth.speak(utterance);
       }
     };
@@ -1017,16 +1197,7 @@ class SoundEngine {
 
       const startSpeak = () => {
         this.speakTimer = null;
-        if (token !== this.speechToken || !this.speechEnabled) return;
-        const utterance = new SpeechSynthesisUtterance(text);
-        utterance.lang = this.getLangTag(lang);
-        utterance.rate = Math.min(1.5, Math.max(0.55, rate * this.speechRateMultiplier));
-        utterance.pitch = pitch;
-
-        const voice = this.getVoice(lang);
-        if (voice) utterance.voice = voice;
-
-        synth.speak(utterance);
+        this._speakSingleBrowserUtterance(synth, text, lang, rate, pitch, token);
       };
 
       if (wasBusy) {
