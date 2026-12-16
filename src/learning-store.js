@@ -1,8 +1,8 @@
 // Хранилище статистики обучения, умного повторения трудных букв/слов и своего словаря семьи
 
-import { resolveApiBase } from './sync.js?v=46';
-import { shuffleArray } from './data.js?v=46';
-import { getActivePlayerId } from './player-context.js?v=46';
+import { resolveApiBase } from './sync.js?v=47';
+import { shuffleArray } from './data.js?v=47';
+import { getActivePlayerId } from './player-context.js?v=47';
 
 export { getActivePlayerId };
 

@@ -1,7 +1,7 @@
 // Модуль аудио: Синтез звуковых эффектов (Web Audio API), локальные аудиоклипы (assets/audio/) и озвучивание речи (SpeechSynthesis API)
 
-import { getLetterPhonics, getDigraphPhonics } from './phonics.js?v=46';
-import { resolveApiBase } from './sync.js?v=46';
+import { getLetterPhonics, getDigraphPhonics } from './phonics.js?v=47';
+import { resolveApiBase } from './sync.js?v=47';
 
 // Произношение отдельных букв (чтобы согласные не проглатывались как предлоги, а Ъ/Ь не молчали)
 const RU_LETTER_SPOKEN = {
@@ -598,7 +598,7 @@ class SoundEngine {
     if (typeof window === 'undefined' || typeof fetch !== 'function') return;
     if (window.location && window.location.protocol === 'file:') return;
     try {
-      const resp = await fetch('assets/audio/manifest.json?v=46');
+      const resp = await fetch('assets/audio/manifest.json?v=47');
       if (resp && resp.ok) {
         this.audioManifest = await resp.json();
       }

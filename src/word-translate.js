@@ -8,10 +8,10 @@
 // Направления: EN<->RU, PL<->RU, EN<->PL
 // Сложность: Легкий (базовая лексика) и Мастер (продвинутые слова и фразы)
 
-import { TRANSLATIONS_DATA, RUSSIAN_ALPHABET, POLISH_ALPHABET, ENGLISH_ALPHABET, shuffleArray } from './data.js?v=46';
-import { sound } from './audio.js?v=46';
-import { recordAttempt, pickSmartCandidate, getCustomTranslations } from './learning-store.js?v=46';
-import { getActivePlayerId } from './player-context.js?v=46';
+import { TRANSLATIONS_DATA, RUSSIAN_ALPHABET, POLISH_ALPHABET, ENGLISH_ALPHABET, shuffleArray } from './data.js?v=47';
+import { sound } from './audio.js?v=47';
+import { recordAttempt, pickSmartCandidate, getCustomTranslations } from './learning-store.js?v=47';
+import { getActivePlayerId } from './player-context.js?v=47';
 
 export class WordTranslateGame {
   constructor(options = {}) {

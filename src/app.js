@@ -1,15 +1,15 @@
 // Главный модуль приложения: Управление режимами, языками, звездами и конфетти
-import { AlphabetGame } from './alphabet.js?v=46';
-import { ReadingHubGame } from './reading-hub.js?v=46';
-import { BooksHubGame } from './books-hub.js?v=46';
-import { WordsHubGame } from './words-hub.js?v=46';
-import { WordTranslateGame } from './word-translate.js?v=46';
-import { sound } from './audio.js?v=46';
-import { PRAISE_PHRASES } from './data.js?v=46';
-import { StickersAlbum } from './stickers.js?v=46';
-import { FamilySyncManager } from './sync.js?v=46';
-import { VoicePraiseManager } from './voice-praise.js?v=46';
-import { loadLearningStats, recordStarsActivity, syncCustomWordsWithServer } from './learning-store.js?v=46';
+import { AlphabetGame } from './alphabet.js?v=47';
+import { ReadingHubGame } from './reading-hub.js?v=47';
+import { BooksHubGame } from './books-hub.js?v=47';
+import { WordsHubGame } from './words-hub.js?v=47';
+import { WordTranslateGame } from './word-translate.js?v=47';
+import { sound } from './audio.js?v=47';
+import { PRAISE_PHRASES } from './data.js?v=47';
+import { StickersAlbum } from './stickers.js?v=47';
+import { FamilySyncManager } from './sync.js?v=47';
+import { VoicePraiseManager } from './voice-praise.js?v=47';
+import { loadLearningStats, recordStarsActivity, syncCustomWordsWithServer } from './learning-store.js?v=47';
 import {
   CompanionModal,
   DailyMissionModal,
@@ -21,7 +21,7 @@ import {
   computeDailyQuestState,
   loadDailyQuestClaims,
   getTodayContinueRecommendation
-} from './companion.js?v=46';
+} from './companion.js?v=47';
 
 const ALLOWED_SPEECH_RATES = [0.85, 1, 1.1];
 
@@ -30,6 +30,11 @@ class App {
     this.praiseTimer = null;
     this.winCountForPraise = 0;
     this.selectedVpTarget = 'all';
+    this._confettiParticles = [];
+    this._confettiRafId = null;
+    this._lastPetBadgeKey = '';
+    this._lastDailyHubKey = '';
+    this._localProgressUiRaf = null;
 
     this.initProfiles();
     const activeProfile = this.profiles[this.activePlayerId];
@@ -632,8 +637,11 @@ class App {
     const stageEl = document.getElementById('header-pet-stage');
     const pet = loadPetState(this.activePlayerId);
     const st = getPetStage(pet.xp);
+    const key = `${pet.species}:${st.stage}`;
+    if (this._lastPetBadgeKey === key && emojiEl && emojiEl.childElementCount > 0) return;
     if (emojiEl) emojiEl.innerHTML = renderPetSVG(pet.species, st.stage, { size: 24 });
     if (stageEl) stageEl.textContent = `${st.badge}`;
+    this._lastPetBadgeKey = key;
   }
 
   openBukvarLetter(letter) {
@@ -690,8 +698,7 @@ class App {
         : (isRu ? 'Открыть ▾' : (isPl ? 'Otwórz ▾' : 'Open ▾')));
 
     const pct = Math.round((quest.doneCount / quest.total) * 100);
-    el.classList.remove('is-collapsed');
-    el.innerHTML = `
+    const markup = `
       <div class="daily-hub-head">
         <button type="button" class="daily-hub-trigger ${quest.anyClaimable ? 'has-reward' : ''}" id="btn-open-daily-mission">
           <span class="daily-hub-title">${missionTitle}: <strong>${quest.doneCount}/${quest.total}</strong></span>
@@ -703,6 +710,12 @@ class App {
         </div>
       </div>
     `;
+    const hubKey = `${pid}|${lang}|${rec.continueTarget.kind}|${rec.continueTarget.letter || ''}|${markup}`;
+    if (this._lastDailyHubKey === hubKey && el.childElementCount > 0) return;
+
+    el.classList.remove('is-collapsed');
+    el.innerHTML = markup;
+    this._lastDailyHubKey = hubKey;
 
     const openBtn = el.querySelector('#btn-open-daily-mission');
     if (openBtn && this.dailyMissionModal) {
@@ -823,7 +836,7 @@ class App {
       || location.hostname === '127.0.0.1';
     if (!isSecure) return;
     window.addEventListener('load', () => {
-      navigator.serviceWorker.register('./sw.js?v=46').catch(() => {});
+      navigator.serviceWorker.register('./sw.js?v=47').catch(() => {});
     });
   }
 
@@ -1290,8 +1303,18 @@ class App {
         if (this.syncManager) {
           this.syncManager.scheduleSync();
         }
-        this.updatePetBadge();
-        this.renderDailyHubBar();
+        if (typeof requestAnimationFrame === 'function') {
+          if (!this._localProgressUiRaf) {
+            this._localProgressUiRaf = requestAnimationFrame(() => {
+              this._localProgressUiRaf = null;
+              this.updatePetBadge();
+              this.renderDailyHubBar();
+            });
+          }
+        } else {
+          this.updatePetBadge();
+          this.renderDailyHubBar();
+        }
       });
       window.addEventListener('slovo-pet-levelup', () => {
         this.updatePetBadge();
@@ -1936,7 +1959,7 @@ class App {
 
   async openParentDashboard(opts = {}) {
     if (!this.parentDashboard) {
-      const { ParentDashboard } = await import('./parent-dashboard.js?v=46');
+      const { ParentDashboard } = await import('./parent-dashboard.js?v=47');
       this.parentDashboard = new ParentDashboard(this);
     }
     this.parentDashboard.open(opts);
@@ -1953,7 +1976,7 @@ class App {
       this.stars = profile.stars;
       recordStarsActivity(delta, this.currentMode, this.activePlayerId);
       if (delta > 0) {
-        addPetXp(delta * 2, this.activePlayerId);
+        addPetXp(delta * 2, this.activePlayerId, { notify: false });
       }
       this.saveProfile(this.activePlayerId);
       this.updateProfilesUI();
@@ -2048,15 +2071,22 @@ class App {
     const canvas = document.getElementById('confetti-canvas');
     if (!canvas) return;
 
-    canvas.width = window.innerWidth;
-    canvas.height = window.innerHeight;
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    if (canvas.width !== w) canvas.width = w;
+    if (canvas.height !== h) canvas.height = h;
     const ctx = canvas.getContext('2d');
+    if (!ctx) return;
 
     const colors = ['#FFD166', '#EF476F', '#06D6A0', '#118AB2', '#7209B7', '#FFA07A'];
-    const particles = [];
+    if (!Array.isArray(this._confettiParticles)) {
+      this._confettiParticles = [];
+    }
 
-    for (let i = 0; i < count; i++) {
-      particles.push({
+    const room = Math.max(0, 120 - this._confettiParticles.length);
+    const addCount = Math.min(count, room);
+    for (let i = 0; i < addCount; i++) {
+      this._confettiParticles.push({
         x: canvas.width * 0.5 + (Math.random() - 0.5) * 200,
         y: canvas.height * 0.4,
         vx: (Math.random() - 0.5) * 12,
@@ -2065,25 +2095,27 @@ class App {
         color: colors[Math.floor(Math.random() * colors.length)],
         rotation: Math.random() * 360,
         vr: (Math.random() - 0.5) * 10,
-        alpha: 1
+        alpha: 1,
+        life: 0
       });
     }
 
-    let frame = 0;
+    if (this._confettiRafId) return;
+
     const animate = () => {
       ctx.clearRect(0, 0, canvas.width, canvas.height);
-      frame++;
 
-      let alive = false;
-      particles.forEach(p => {
+      const nextParticles = [];
+      for (const p of this._confettiParticles) {
         p.x += p.vx;
         p.y += p.vy;
         p.vy += 0.35; // гравитация
         p.rotation += p.vr;
-        if (frame > 20) p.alpha -= 0.02;
+        p.life++;
+        if (p.life > 20) p.alpha -= 0.02;
 
         if (p.alpha > 0) {
-          alive = true;
+          nextParticles.push(p);
           ctx.save();
           ctx.translate(p.x, p.y);
           ctx.rotate((p.rotation * Math.PI) / 180);
@@ -2092,16 +2124,18 @@ class App {
           ctx.fillRect(-p.size / 2, -p.size / 2, p.size, p.size);
           ctx.restore();
         }
-      });
+      }
+      this._confettiParticles = nextParticles;
 
-      if (alive) {
-        requestAnimationFrame(animate);
+      if (this._confettiParticles.length > 0) {
+        this._confettiRafId = requestAnimationFrame(animate);
       } else {
+        this._confettiRafId = null;
         ctx.clearRect(0, 0, canvas.width, canvas.height);
       }
     };
 
-    animate();
+    this._confettiRafId = requestAnimationFrame(animate);
   }
 }
 

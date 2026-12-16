@@ -1,5 +1,5 @@
 // Раздел «Книжки»: Тетради (Kocham Czytać) и Сказки (После Букваря)
-import { sound } from './audio.js?v=46';
+import { sound } from './audio.js?v=47';
 
 export class BooksHubGame {
   constructor(options = {}) {
@@ -93,7 +93,7 @@ export class BooksHubGame {
     if (this.subMode === 'workbooks') {
       if (!this.workbooksGame) {
         contentArea.innerHTML = `<div class="lazy-loading-note">${loadingText}</div>`;
-        const { KochamCzytacGame } = await import('./kocham-czytac.js?v=46');
+        const { KochamCzytacGame } = await import('./kocham-czytac.js?v=47');
         if (token !== this._mountToken) return;
         this.workbooksGame = new KochamCzytacGame({
           container: contentArea,
@@ -116,7 +116,7 @@ export class BooksHubGame {
     if (this.subMode === 'after_primer') {
       if (!this.afterPrimerGame) {
         contentArea.innerHTML = `<div class="lazy-loading-note">${loadingText}</div>`;
-        const { AfterPrimerGame } = await import('./after-primer.js?v=46');
+        const { AfterPrimerGame } = await import('./after-primer.js?v=47');
         if (token !== this._mountToken) return;
         this.afterPrimerGame = new AfterPrimerGame({
           container: contentArea,

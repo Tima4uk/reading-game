@@ -1,9 +1,9 @@
 // Модуль-компаньон: SVG-питомец с 4 стадиями эволюции, Мини-паспорт «Читаем в жизни» и Модалка «Миссия дня» с градацией
 
-import { getActivePlayerId, normalizePlayerId } from './player-context.js?v=46';
-import { loadLearningStats, getTodayKey, getWeakItems, getStrongItems } from './learning-store.js?v=46';
-import { BUKVAR_STAGES } from './letter-lessons.js?v=46';
-import { sound } from './audio.js?v=46';
+import { getActivePlayerId, normalizePlayerId } from './player-context.js?v=47';
+import { loadLearningStats, getTodayKey, getWeakItems, getStrongItems } from './learning-store.js?v=47';
+import { BUKVAR_STAGES } from './letter-lessons.js?v=47';
+import { sound } from './audio.js?v=47';
 
 export const PET_SPECIES = [
   { id: 'cat', emoji: '🐱', body: '#fb923c', belly: '#fed7aa', accent: '#ea580c', cheek: '#fda4af', name: { ru: 'Котик', pl: 'Kotek', en: 'Kitty' } },

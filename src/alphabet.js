@@ -1,14 +1,14 @@
 // Модуль «Буквы» (для 4–6 лет): Букварь, Прописи, Собери букву, Где буква?, Буквы-шалунишки
-import { shuffleArray } from './data.js?v=46';
-import { sound } from './audio.js?v=46';
-import { LetterPuzzleGame } from './letter-puzzle.js?v=46';
-import { getLetterLesson, BUKVAR_STAGES, getOrderedAlphabetData, filterLettersByBukvar } from './letter-lessons.js?v=46';
-import { PHONICS_DIGRAPHS, getLetterPhonics, getDigraphPhonics } from './phonics.js?v=46';
-import { PracticeLabGame } from './practice-lab.js?v=46';
-import { LetterTracer } from './letter-tracer.js?v=46';
-import { recordAttempt, pickSmartCandidate } from './learning-store.js?v=46';
-import { getActivePlayerId } from './player-context.js?v=46';
-import { addPetXp } from './companion.js?v=46';
+import { shuffleArray } from './data.js?v=47';
+import { sound } from './audio.js?v=47';
+import { LetterPuzzleGame } from './letter-puzzle.js?v=47';
+import { getLetterLesson, BUKVAR_STAGES, getOrderedAlphabetData, filterLettersByBukvar } from './letter-lessons.js?v=47';
+import { PHONICS_DIGRAPHS, getLetterPhonics, getDigraphPhonics } from './phonics.js?v=47';
+import { PracticeLabGame } from './practice-lab.js?v=47';
+import { LetterTracer } from './letter-tracer.js?v=47';
+import { recordAttempt, pickSmartCandidate } from './learning-store.js?v=47';
+import { getActivePlayerId } from './player-context.js?v=47';
+import { addPetXp } from './companion.js?v=47';
 
 export class AlphabetGame {
   constructor(options = {}) {
@@ -912,7 +912,45 @@ export class AlphabetGame {
     `;
   }
 
-  renderLetterModalContent(item) {
+  renderLetterModalBodyHTML(lesson, state, steps) {
+    const isMastered = this.masteredLetters.has(lesson.letter.toUpperCase());
+    const maxUnlockedIdx = this.getMaxUnlockedStepIdx(steps, state);
+    const activeStep = steps[state.currentStepIdx] || steps[0];
+
+    return `
+      <!-- Полоса шагов урока (по 1 заданию на экране) -->
+      <div class="primer-stepper-bar" id="primer-stepper-bar" role="tablist">
+        ${steps.map((st, idx) => {
+          const isDone = state.completedSteps.has(st.id);
+          const isCurrent = !state.showVictory && state.currentStepIdx === idx;
+          const isLocked = !isMastered && idx > maxUnlockedIdx;
+          const lbl = st.label[this.lang] || st.label.ru;
+          return `
+            <button type="button"
+                    class="primer-stepper-pill ${isCurrent ? 'is-current' : ''} ${isDone ? 'is-done' : ''} ${isLocked ? 'is-locked' : ''}"
+                    data-step-idx="${idx}"
+                    ${isLocked ? 'disabled' : ''}>
+              <span class="primer-stepper-num">${isDone ? '✓' : (isLocked ? '🔒' : st.icon)}</span>
+              <span class="primer-stepper-txt">${lbl}</span>
+            </button>
+          `;
+        }).join('')}
+      </div>
+
+      ${state.showVictory
+        ? this.renderLessonVictoryHTML(lesson)
+        : `
+          <div class="primer-step-stage" id="primer-step-stage">
+            ${this.renderActiveStepHTML(lesson, state, activeStep)}
+          </div>
+          <div class="primer-step-footer" id="primer-step-footer">
+            ${this.renderStepFooterHTML(lesson, state, steps)}
+          </div>
+        `}
+    `;
+  }
+
+  renderLetterModalInnerHTML(item) {
     const isRu = this.lang === 'ru';
     const isPl = this.lang === 'pl';
     const lesson = this.currentLesson || getLetterLesson(item.letter, this.lang);
@@ -949,76 +987,54 @@ export class AlphabetGame {
       ? `📕 Шаг ${lesson.stepNumber} из ${lesson.totalSteps}`
       : (isPl ? `📕 Krok ${lesson.stepNumber} z ${lesson.totalSteps}` : `📕 Step ${lesson.stepNumber} of ${lesson.totalSteps}`);
     const phonics = getLetterPhonics(lesson.letter, this.lang);
-    const maxUnlockedIdx = this.getMaxUnlockedStepIdx(steps, state);
-    const activeStep = steps[state.currentStepIdx] || steps[0];
 
+    return `
+      <button class="ab-modal-close" id="ab-modal-btn-close" title="Закрыть">✖</button>
+
+      <!-- Шапка разворота Букваря -->
+      <div class="primer-header">
+        <button class="ab-action-btn" id="ab-btn-prev" title="Предыдущая буква">◀</button>
+
+        <div class="primer-hero-card sound-${lesson.soundType}">
+          <div class="primer-letter-big">${lesson.letter}</div>
+          <div class="primer-hero-info">
+            <div class="primer-badges-row">
+              <span class="primer-step-badge">${stepBadgeText}${lesson.stageBadge ? ` • ${lesson.stageBadge}` : ''}</span>
+              <span class="primer-sound-badge ${lesson.soundType}">${lesson.badgeText}</span>
+              ${phonics ? `<span class="primer-phoneme-pill">🗣️ ${phonics.soundLabel}</span>` : ''}
+            </div>
+            <div class="primer-key-word">
+              <span class="primer-key-emoji">${lesson.emoji}</span>
+              <span class="primer-key-text">${lesson.word}</span>
+            </div>
+          </div>
+          <div class="primer-hero-actions">
+            <button class="primer-phoneme-btn" id="ab-btn-phoneme" title="${phonemeBtnLabel}">
+              🗣️ ${phonemeBtnLabel}
+            </button>
+            <button class="primer-listen-btn" id="ab-btn-speak" title="${speakText}">
+              🔊 ${speakText}
+            </button>
+            <span class="primer-master-pill ${isMastered ? 'is-mastered' : ''}" id="ab-btn-master-letter">
+              ${masterPillLabel}
+            </span>
+          </div>
+        </div>
+
+        <button class="ab-action-btn" id="ab-btn-next" title="Следующая буква">▶</button>
+      </div>
+
+      <div class="primer-modal-body" id="primer-modal-body">
+        ${this.renderLetterModalBodyHTML(lesson, state, steps)}
+      </div>
+    `;
+  }
+
+  renderLetterModalContent(item) {
     return `
       <div class="ab-modal-backdrop" id="ab-modal-close-bg"></div>
       <div class="ab-modal-box primer-modal-box">
-        <button class="ab-modal-close" id="ab-modal-btn-close" title="Закрыть">✖</button>
-
-        <!-- Шапка разворота Букваря -->
-        <div class="primer-header">
-          <button class="ab-action-btn" id="ab-btn-prev" title="Предыдущая буква">◀</button>
-
-          <div class="primer-hero-card sound-${lesson.soundType}">
-            <div class="primer-letter-big">${lesson.letter}</div>
-            <div class="primer-hero-info">
-              <div class="primer-badges-row">
-                <span class="primer-step-badge">${stepBadgeText}${lesson.stageBadge ? ` • ${lesson.stageBadge}` : ''}</span>
-                <span class="primer-sound-badge ${lesson.soundType}">${lesson.badgeText}</span>
-                ${phonics ? `<span class="primer-phoneme-pill">🗣️ ${phonics.soundLabel}</span>` : ''}
-              </div>
-              <div class="primer-key-word">
-                <span class="primer-key-emoji">${lesson.emoji}</span>
-                <span class="primer-key-text">${lesson.word}</span>
-              </div>
-            </div>
-            <div class="primer-hero-actions">
-              <button class="primer-phoneme-btn" id="ab-btn-phoneme" title="${phonemeBtnLabel}">
-                🗣️ ${phonemeBtnLabel}
-              </button>
-              <button class="primer-listen-btn" id="ab-btn-speak" title="${speakText}">
-                🔊 ${speakText}
-              </button>
-              <span class="primer-master-pill ${isMastered ? 'is-mastered' : ''}" id="ab-btn-master-letter">
-                ${masterPillLabel}
-              </span>
-            </div>
-          </div>
-
-          <button class="ab-action-btn" id="ab-btn-next" title="Следующая буква">▶</button>
-        </div>
-
-        <!-- Полоса шагов урока (по 1 заданию на экране) -->
-        <div class="primer-stepper-bar" id="primer-stepper-bar" role="tablist">
-          ${steps.map((st, idx) => {
-            const isDone = state.completedSteps.has(st.id);
-            const isCurrent = !state.showVictory && state.currentStepIdx === idx;
-            const isLocked = !isMastered && idx > maxUnlockedIdx;
-            const lbl = st.label[this.lang] || st.label.ru;
-            return `
-              <button type="button"
-                      class="primer-stepper-pill ${isCurrent ? 'is-current' : ''} ${isDone ? 'is-done' : ''} ${isLocked ? 'is-locked' : ''}"
-                      data-step-idx="${idx}"
-                      ${isLocked ? 'disabled' : ''}>
-                <span class="primer-stepper-num">${isDone ? '✓' : (isLocked ? '🔒' : st.icon)}</span>
-                <span class="primer-stepper-txt">${lbl}</span>
-              </button>
-            `;
-          }).join('')}
-        </div>
-
-        ${state.showVictory
-          ? this.renderLessonVictoryHTML(lesson)
-          : `
-            <div class="primer-step-stage" id="primer-step-stage">
-              ${this.renderActiveStepHTML(lesson, state, activeStep)}
-            </div>
-            <div class="primer-step-footer" id="primer-step-footer">
-              ${this.renderStepFooterHTML(lesson, state, steps)}
-            </div>
-          `}
+        ${this.renderLetterModalInnerHTML(item)}
       </div>
     `;
   }
@@ -1076,13 +1092,21 @@ export class AlphabetGame {
     const modal = this.container.querySelector('#ab-modal');
     if (modal) {
       const wasOpen = !modal.classList.contains('hidden');
-      modal.innerHTML = this.renderLetterModalContent(this.selectedLetterItem);
-      if (wasOpen) {
-        const box = modal.querySelector('.primer-modal-box');
-        if (box) box.classList.add('no-pop');
+      const existingBox = wasOpen ? modal.querySelector('.primer-modal-box') : null;
+      if (existingBox) {
+        existingBox.classList.add('no-pop');
+        existingBox.innerHTML = this.renderLetterModalInnerHTML(this.selectedLetterItem);
+        existingBox.scrollTop = 0;
+        this.attachModalEvents();
+      } else {
+        modal.innerHTML = this.renderLetterModalContent(this.selectedLetterItem);
+        if (wasOpen) {
+          const box = modal.querySelector('.primer-modal-box');
+          if (box) box.classList.add('no-pop');
+        }
+        modal.classList.remove('hidden');
+        this.attachModalEvents();
       }
-      modal.classList.remove('hidden');
-      this.attachModalEvents();
     }
   }
 
@@ -1301,13 +1325,26 @@ export class AlphabetGame {
 
     const modal = this.container.querySelector('#ab-modal');
     if (modal && this.selectedLetterItem) {
-      modal.innerHTML = this.renderLetterModalContent(this.selectedLetterItem);
+      const bodyEl = modal.querySelector('#primer-modal-body');
       const box = modal.querySelector('.primer-modal-box');
-      if (box) {
-        box.classList.add('no-pop');
-        box.scrollTop = 0;
+      if (bodyEl) {
+        bodyEl.innerHTML = this.renderLetterModalBodyHTML(this.currentLesson, this.lessonState, steps);
+        const isMastered = this.masteredLetters.has(this.currentLesson.letter.toUpperCase());
+        this.updateMasterButtonUI(isMastered);
+        if (box) {
+          box.classList.add('no-pop');
+          box.scrollTop = 0;
+        }
+        this.attachModalBodyEvents();
+      } else {
+        modal.innerHTML = this.renderLetterModalContent(this.selectedLetterItem);
+        const newBox = modal.querySelector('.primer-modal-box');
+        if (newBox) {
+          newBox.classList.add('no-pop');
+          newBox.scrollTop = 0;
+        }
+        this.attachModalEvents();
       }
-      this.attachModalEvents();
     }
   }
 
@@ -1319,15 +1356,29 @@ export class AlphabetGame {
     }
     this.destroyModalTracer();
     this.lessonState.showVictory = true;
+    const steps = this.lessonSteps || [];
     const modal = this.container.querySelector('#ab-modal');
     if (modal) {
-      modal.innerHTML = this.renderLetterModalContent(this.selectedLetterItem);
+      const bodyEl = modal.querySelector('#primer-modal-body');
       const box = modal.querySelector('.primer-modal-box');
-      if (box) {
-        box.classList.add('no-pop');
-        box.scrollTop = 0;
+      if (bodyEl) {
+        bodyEl.innerHTML = this.renderLetterModalBodyHTML(this.currentLesson, this.lessonState, steps);
+        const isMastered = this.masteredLetters.has(this.currentLesson.letter.toUpperCase());
+        this.updateMasterButtonUI(isMastered);
+        if (box) {
+          box.classList.add('no-pop');
+          box.scrollTop = 0;
+        }
+        this.attachModalBodyEvents();
+      } else {
+        modal.innerHTML = this.renderLetterModalContent(this.selectedLetterItem);
+        const newBox = modal.querySelector('.primer-modal-box');
+        if (newBox) {
+          newBox.classList.add('no-pop');
+          newBox.scrollTop = 0;
+        }
+        this.attachModalEvents();
       }
-      this.attachModalEvents();
     }
   }
 
@@ -1350,10 +1401,12 @@ export class AlphabetGame {
       if (newlyMastered) {
         this.lessonState.justEarnedMasteryBonus = true;
         this.onStarEarned(3);
-        addPetXp(10, this.getActivePlayerId(), { isTreat: false, notify: true });
+        addPetXp(10, this.getActivePlayerId(), { isTreat: false, notify: false });
         recordAttempt({ kind: 'letter', lang: this.lang, item: this.currentLesson.letter, ok: true, mode: 'letters' });
-        sound.playSuccess();
-        this.onWinEffect();
+        if (!autoAdvanceVictory) {
+          sound.playSuccess();
+          this.onWinEffect();
+        }
       }
       this.refreshStepChromeUI();
       if (autoAdvanceVictory && !wasAlreadyDone) {
@@ -1363,6 +1416,10 @@ export class AlphabetGame {
           this.lessonVictoryTimer = null;
           if (!this.lessonState || this.selectedLetterIndex !== savedIdx) return;
           this.showLessonVictory();
+          if (newlyMastered) {
+            sound.playSuccess();
+            this.onWinEffect();
+          }
         }, 850);
       }
       return true;
@@ -1407,12 +1464,15 @@ export class AlphabetGame {
   }
 
   attachModalEvents() {
-    const modalEl = this.container.querySelector('#ab-modal');
+    this.attachModalHeaderEvents();
+    this.attachModalBodyEvents();
+  }
+
+  attachModalHeaderEvents() {
     const closeBtn = this.container.querySelector('#ab-modal-btn-close');
     const closeBg = this.container.querySelector('#ab-modal-close-bg');
     const phonemeBtn = this.container.querySelector('#ab-btn-phoneme');
     const speakBtn = this.container.querySelector('#ab-btn-speak');
-    const tipSpeakBtn = this.container.querySelector('#primer-btn-tip-speak');
     const prevBtn = this.container.querySelector('#ab-btn-prev');
     const nextBtn = this.container.querySelector('#ab-btn-next');
 
@@ -1433,6 +1493,13 @@ export class AlphabetGame {
       });
     }
 
+    if (prevBtn) prevBtn.addEventListener('click', () => this.navigateLetter(-1));
+    if (nextBtn) nextBtn.addEventListener('click', () => this.navigateLetter(1));
+  }
+
+  attachModalBodyEvents() {
+    const modalEl = this.container.querySelector('#ab-modal');
+    const tipSpeakBtn = this.container.querySelector('#primer-btn-tip-speak');
     if (tipSpeakBtn && this.currentLesson) {
       tipSpeakBtn.addEventListener('click', () => {
         sound.playLetterClick();
@@ -1440,9 +1507,6 @@ export class AlphabetGame {
         sound.speakExplanation(cleanTip, this.lang);
       });
     }
-
-    if (prevBtn) prevBtn.addEventListener('click', () => this.navigateLetter(-1));
-    if (nextBtn) nextBtn.addEventListener('click', () => this.navigateLetter(1));
 
     // Навигация по полосе шагов
     if (modalEl) {
