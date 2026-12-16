@@ -1,14 +1,14 @@
 // Модуль «Буквы» (для 4–6 лет): Букварь, Прописи, Собери букву, Где буква?, Буквы-шалунишки
-import { shuffleArray } from './data.js?v=47';
-import { sound } from './audio.js?v=47';
-import { LetterPuzzleGame } from './letter-puzzle.js?v=47';
-import { getLetterLesson, BUKVAR_STAGES, getOrderedAlphabetData, filterLettersByBukvar } from './letter-lessons.js?v=47';
-import { PHONICS_DIGRAPHS, getLetterPhonics, getDigraphPhonics } from './phonics.js?v=47';
-import { PracticeLabGame } from './practice-lab.js?v=47';
-import { LetterTracer } from './letter-tracer.js?v=47';
-import { recordAttempt, pickSmartCandidate } from './learning-store.js?v=47';
-import { getActivePlayerId } from './player-context.js?v=47';
-import { addPetXp } from './companion.js?v=47';
+import { shuffleArray } from './data.js?v=48';
+import { sound } from './audio.js?v=48';
+import { LetterPuzzleGame } from './letter-puzzle.js?v=48';
+import { getLetterLesson, BUKVAR_STAGES, getOrderedAlphabetData, filterLettersByBukvar } from './letter-lessons.js?v=48';
+import { PHONICS_DIGRAPHS, getLetterPhonics, getDigraphPhonics } from './phonics.js?v=48';
+import { PracticeLabGame } from './practice-lab.js?v=48';
+import { LetterTracer } from './letter-tracer.js?v=48';
+import { recordAttempt, pickSmartCandidate } from './learning-store.js?v=48';
+import { getActivePlayerId } from './player-context.js?v=48';
+import { addPetXp } from './companion.js?v=48';
 
 export class AlphabetGame {
   constructor(options = {}) {

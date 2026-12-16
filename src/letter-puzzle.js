@@ -1,6 +1,6 @@
 // Модуль «Конструктор букв» для малышей 4.5 лет (Развивающий пазл букв с Drag-and-Drop)
-import { LETTER_PUZZLES_DATA, shuffleArray } from './data.js?v=47';
-import { sound } from './audio.js?v=47';
+import { LETTER_PUZZLES_DATA, shuffleArray } from './data.js?v=48';
+import { sound } from './audio.js?v=48';
 
 export class LetterPuzzleGame {
   constructor(options = {}) {

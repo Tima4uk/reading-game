@@ -1,7 +1,7 @@
 // Модуль аудио: Синтез звуковых эффектов (Web Audio API), локальные аудиоклипы (assets/audio/) и озвучивание речи (SpeechSynthesis API)
 
-import { getLetterPhonics, getDigraphPhonics } from './phonics.js?v=47';
-import { resolveApiBase } from './sync.js?v=47';
+import { getLetterPhonics, getDigraphPhonics } from './phonics.js?v=48';
+import { resolveApiBase } from './sync.js?v=48';
 
 // Произношение отдельных букв (чтобы согласные не проглатывались как предлоги, а Ъ/Ь не молчали)
 const RU_LETTER_SPOKEN = {
@@ -527,6 +527,7 @@ export function buildBlendSpeechPlan({ left, right, syl, lang = 'ru', mode = 'cv
 const NEURAL_TTS_PREF_KEY = 'reading_game_neural_tts';
 const ALLOWED_SPEECH_RATES = [0.85, 1, 1.1];
 const MAX_TTS_BLOB_CACHE = 120;
+const AUDIO_ASSET_VERSION = '48';
 
 class SoundEngine {
   constructor() {
@@ -556,12 +557,14 @@ class SoundEngine {
     this.activeTempAudioUrl = null;
     this.ttsBlobCache = new Map();
     this.ttsUnavailableUntil = 0;
+    this._ttsFailStreak = 0;
     this.initAudioContext();
     this.initVoices();
     this.loadAudioManifest();
     if (typeof window !== 'undefined') {
       window.addEventListener('online', () => {
         this.ttsUnavailableUntil = 0;
+        this._ttsFailStreak = 0;
       });
     }
   }
@@ -579,6 +582,7 @@ class SoundEngine {
     this.neuralTtsEnabled = Boolean(enabled);
     if (this.neuralTtsEnabled) {
       this.ttsUnavailableUntil = 0;
+      this._ttsFailStreak = 0;
     }
     try {
       if (typeof localStorage !== 'undefined') {
@@ -598,7 +602,7 @@ class SoundEngine {
     if (typeof window === 'undefined' || typeof fetch !== 'function') return;
     if (window.location && window.location.protocol === 'file:') return;
     try {
-      const resp = await fetch('assets/audio/manifest.json?v=47');
+      const resp = await fetch(`assets/audio/manifest.json?v=${AUDIO_ASSET_VERSION}`);
       if (resp && resp.ok) {
         this.audioManifest = await resp.json();
       }
@@ -855,7 +859,7 @@ class SoundEngine {
 
     this.stopSpeech();
     const token = this.speechToken;
-    const fullPath = `assets/audio/${relPath}`;
+    const fullPath = `assets/audio/${relPath}?v=${AUDIO_ASSET_VERSION}`;
 
     const cachedBuf = this.audioBufferCache.get(fullPath);
     if (cachedBuf) {
@@ -950,7 +954,7 @@ class SoundEngine {
     if (ctrl) {
       this.activeTtsAbort = ctrl;
     }
-    const timeoutMs = isOffline ? 400 : 1100;
+    const timeoutMs = isOffline ? 400 : 2800;
     const timeoutId = setTimeout(() => {
       if (ctrl) {
         try {
@@ -965,8 +969,15 @@ class SoundEngine {
         if (this.activeTtsAbort === ctrl) this.activeTtsAbort = null;
         if (token !== this.speechToken) return;
         if (!resp || !resp.ok) {
-          if (!isOffline && resp && resp.status === 503) {
-            this.ttsUnavailableUntil = Date.now() + 30000;
+          if (!isOffline && resp) {
+            if (resp.status === 503) {
+              this.ttsUnavailableUntil = Date.now() + 15000;
+            } else if (resp.status !== 429) {
+              this._ttsFailStreak = (this._ttsFailStreak || 0) + 1;
+              if (this._ttsFailStreak >= 3) {
+                this.ttsUnavailableUntil = Date.now() + 15000;
+              }
+            }
           }
           if (onFallback) onFallback();
           return;
@@ -977,6 +988,7 @@ class SoundEngine {
           if (onFallback) onFallback();
           return;
         }
+        this._ttsFailStreak = 0;
         if (this.ttsBlobCache.size >= MAX_TTS_BLOB_CACHE) {
           const oldestKey = this.ttsBlobCache.keys().next().value;
           const oldestVal = this.ttsBlobCache.get(oldestKey);
@@ -996,7 +1008,10 @@ class SoundEngine {
         if (this.activeTtsAbort === ctrl) this.activeTtsAbort = null;
         if (token !== this.speechToken) return;
         if (!isOffline) {
-          this.ttsUnavailableUntil = Date.now() + 30000;
+          this._ttsFailStreak = (this._ttsFailStreak || 0) + 1;
+          if (this._ttsFailStreak >= 3) {
+            this.ttsUnavailableUntil = Date.now() + 15000;
+          }
         }
         if (onFallback) onFallback();
       });

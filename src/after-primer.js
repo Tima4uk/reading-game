@@ -1,9 +1,9 @@
 // Модуль «Первая книга для чтения после букваря» (7 историй с комиксами, мини-квестами, эмоциями и логикой)
 // Поддерживает RU / PL / EN и переключатель «По слогам / Обычный текст».
 
-import { shuffleArray } from './data.js?v=47';
-import { sound } from './audio.js?v=47';
-import { getActivePlayerId } from './player-context.js?v=47';
+import { shuffleArray } from './data.js?v=48';
+import { sound } from './audio.js?v=48';
+import { getActivePlayerId } from './player-context.js?v=48';
 
 const UI_TEXTS = {
   ru: {
