@@ -1,6 +1,6 @@
 // Менеджер облачной синхронизации прогресса семьи (Планшет <-> Телефон <-> ПК)
 
-import { loadLearningStats, saveLearningStats, mergeLearningStats } from './learning-store.js?v=48';
+import { loadLearningStats, saveLearningStats, mergeLearningStats } from './learning-store.js?v=49';
 import {
   loadPetState,
   savePetState,
@@ -11,7 +11,7 @@ import {
   loadDailyQuestClaims,
   saveDailyQuestClaims,
   mergeDailyQuestClaims
-} from './companion.js?v=48';
+} from './companion.js?v=49';
 
 const FAMILY_CODE_KEY = 'reading_game_family_code';
 const LAST_SYNC_KEY = 'reading_game_last_sync_at';

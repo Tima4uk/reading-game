@@ -1,7 +1,7 @@
 // Модуль аудио: Синтез звуковых эффектов (Web Audio API), локальные аудиоклипы (assets/audio/) и озвучивание речи (SpeechSynthesis API)
 
-import { getLetterPhonics, getDigraphPhonics } from './phonics.js?v=48';
-import { resolveApiBase } from './sync.js?v=48';
+import { getLetterPhonics, getDigraphPhonics } from './phonics.js?v=49';
+import { resolveApiBase } from './sync.js?v=49';
 
 // Произношение отдельных букв (чтобы согласные не проглатывались как предлоги, а Ъ/Ь не молчали)
 const RU_LETTER_SPOKEN = {
@@ -527,7 +527,7 @@ export function buildBlendSpeechPlan({ left, right, syl, lang = 'ru', mode = 'cv
 const NEURAL_TTS_PREF_KEY = 'reading_game_neural_tts';
 const ALLOWED_SPEECH_RATES = [0.85, 1, 1.1];
 const MAX_TTS_BLOB_CACHE = 120;
-const AUDIO_ASSET_VERSION = '48';
+const AUDIO_ASSET_VERSION = '49';
 
 class SoundEngine {
   constructor() {

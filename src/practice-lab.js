@@ -6,12 +6,12 @@
 // 5. 🥁 Барабан слогов (отстукивание слогов в ритм)
 // 6. 🪞 Буквы-шалунишки (поиск и исправление отзеркаленных букв)
 
-import { VOWELS, shuffleArray } from './data.js?v=48';
-import { sound } from './audio.js?v=48';
-import { getOrderedAlphabetData, filterLettersByBukvar } from './letter-lessons.js?v=48';
-import { SYLLABLE_WORDS_DATA } from './kocham-czytac.js?v=48';
-import { LetterTracer, loadTracedLetters, loadTracerPrefs } from './letter-tracer.js?v=48';
-import { getActivePlayerId } from './player-context.js?v=48';
+import { VOWELS, shuffleArray } from './data.js?v=49';
+import { sound } from './audio.js?v=49';
+import { getOrderedAlphabetData, filterLettersByBukvar } from './letter-lessons.js?v=49';
+import { SYLLABLE_WORDS_DATA } from './kocham-czytac.js?v=49';
+import { LetterTracer, loadTracedLetters, loadTracerPrefs } from './letter-tracer.js?v=49';
+import { getActivePlayerId } from './player-context.js?v=49';
 
 // ==========================================
 // 1. БАЗА ДАННЫХ ДЛЯ «МАГНИТА СЛОГОВ»

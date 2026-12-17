@@ -1,6 +1,6 @@
 // Раздел «Чтение»: Паровозик (слияние слогов), Ниточки, Ритм слогов
-import { sound } from './audio.js?v=48';
-import { PracticeLabGame } from './practice-lab.js?v=48';
+import { sound } from './audio.js?v=49';
+import { PracticeLabGame } from './practice-lab.js?v=49';
 
 export class ReadingHubGame {
   constructor(options = {}) {

@@ -1,15 +1,15 @@
 // Главный модуль приложения: Управление режимами, языками, звездами и конфетти
-import { AlphabetGame } from './alphabet.js?v=48';
-import { ReadingHubGame } from './reading-hub.js?v=48';
-import { BooksHubGame } from './books-hub.js?v=48';
-import { WordsHubGame } from './words-hub.js?v=48';
-import { WordTranslateGame } from './word-translate.js?v=48';
-import { sound } from './audio.js?v=48';
-import { PRAISE_PHRASES } from './data.js?v=48';
-import { StickersAlbum } from './stickers.js?v=48';
-import { FamilySyncManager } from './sync.js?v=48';
-import { VoicePraiseManager } from './voice-praise.js?v=48';
-import { loadLearningStats, recordStarsActivity, syncCustomWordsWithServer } from './learning-store.js?v=48';
+import { AlphabetGame } from './alphabet.js?v=49';
+import { ReadingHubGame } from './reading-hub.js?v=49';
+import { BooksHubGame } from './books-hub.js?v=49';
+import { WordsHubGame } from './words-hub.js?v=49';
+import { WordTranslateGame } from './word-translate.js?v=49';
+import { sound } from './audio.js?v=49';
+import { PRAISE_PHRASES } from './data.js?v=49';
+import { StickersAlbum } from './stickers.js?v=49';
+import { FamilySyncManager } from './sync.js?v=49';
+import { VoicePraiseManager } from './voice-praise.js?v=49';
+import { loadLearningStats, recordStarsActivity, syncCustomWordsWithServer } from './learning-store.js?v=49';
 import {
   CompanionModal,
   DailyMissionModal,
@@ -21,7 +21,7 @@ import {
   computeDailyQuestState,
   loadDailyQuestClaims,
   getTodayContinueRecommendation
-} from './companion.js?v=48';
+} from './companion.js?v=49';
 
 const ALLOWED_SPEECH_RATES = [0.85, 1, 1.1];
 
@@ -836,7 +836,7 @@ class App {
       || location.hostname === '127.0.0.1';
     if (!isSecure) return;
     window.addEventListener('load', () => {
-      navigator.serviceWorker.register('./sw.js?v=48').catch(() => {});
+      navigator.serviceWorker.register('./sw.js?v=49').catch(() => {});
     });
   }
 
@@ -1959,7 +1959,7 @@ class App {
 
   async openParentDashboard(opts = {}) {
     if (!this.parentDashboard) {
-      const { ParentDashboard } = await import('./parent-dashboard.js?v=48');
+      const { ParentDashboard } = await import('./parent-dashboard.js?v=49');
       this.parentDashboard = new ParentDashboard(this);
     }
     this.parentDashboard.open(opts);
